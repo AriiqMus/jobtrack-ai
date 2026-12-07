@@ -41,8 +41,9 @@ class PasswordResetController extends Controller
         );
 
         if ($status !== Password::PASSWORD_RESET) {
-            // e.g. "This password reset token is invalid." Rendered as a 422 validation_error.
-            throw ValidationException::withMessages(['token' => __($status)]);
+            // One message for every failure. The broker's own statuses tell "no such user" apart
+            // from "bad token", which would reveal which emails are registered.
+            throw ValidationException::withMessages(['token' => __(Password::INVALID_TOKEN)]);
         }
 
         return response()->json(['message' => 'Your password has been reset.']);

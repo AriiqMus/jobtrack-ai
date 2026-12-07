@@ -24,7 +24,7 @@ class MeController extends Controller
     public function update(UpdateProfileRequest $request): UserResource
     {
         $user = $this->user($request);
-        $user->update($request->validated());
+        $user->update($request->safe()->except('current_password'));
 
         return new UserResource($user);
     }

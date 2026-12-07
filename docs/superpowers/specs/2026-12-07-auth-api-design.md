@@ -99,7 +99,7 @@ My calls, which you can correct:
     - Spec §8 lists no endpoint for this, though M1 asks for it. An ADR records the addition.
 12. **`PATCH /me` fields:**
     - `full_name`: 1–150 characters.
-    - `email`: unique, ignoring the user's own row.
+    - `email`: unique, ignoring the user's own row. Changing it also requires `current_password` (added after code review; see ADR 0007).
     - `follow_up_days`: an integer from 1 to 60.
     - `email_reminders`: boolean.
     - Every field is optional; only the fields sent are changed.

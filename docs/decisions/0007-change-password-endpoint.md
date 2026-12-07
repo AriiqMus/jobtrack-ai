@@ -17,6 +17,8 @@ Add `PUT /api/v1/me/password`, taking `current_password`, `password` and `passwo
 
 `PATCH /me` ignores a `password` field.
 
+**Changing the email in `PATCH /me` also needs `current_password`** (added after code review). Otherwise a stolen token could move the account to the attacker's inbox, request a password reset there, and lock the owner out for good, which is exactly what the current-password check above prevents. Re-sending your own email, in any letter case, needs no password.
+
 ## Alternatives considered
 
 - **Accept `password` in `PATCH /me`.** One endpoint fewer, but the rules differ from the profile fields: it needs the current password and a confirmation, and it has a side effect (logging out other devices). Mixing them makes both the validation and the frontend form more complex.

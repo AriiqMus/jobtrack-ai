@@ -97,6 +97,16 @@ it('resets the password and revokes every token', function () {
         ->and($user->tokens()->count())->toBe(0);
 });
 
+it('answers a bad token for an unknown email exactly like for a known one', function () {
+    resetUser();
+
+    $known = postJson('/api/v1/auth/password-reset/confirm', resetConfirmation('bogus'))->json();
+
+    postJson('/api/v1/auth/password-reset/confirm', [...resetConfirmation('bogus'), 'email' => 'ghost@example.com'])
+        ->assertUnprocessable()
+        ->assertExactJson($known);
+});
+
 it('rejects an invalid token', function () {
     resetUser();
 

@@ -45,13 +45,32 @@ it('saves the changes', function () {
     $user = User::factory()->create();
     Sanctum::actingAs($user);
 
-    patchJson('/api/v1/me', ['full_name' => 'Ann Lee', 'email' => 'new@example.com'])->assertOk();
+    patchJson('/api/v1/me', [
+        'full_name' => 'Ann Lee',
+        'email' => 'new@example.com',
+        'current_password' => 'password', // the factory's password
+    ])->assertOk();
 
     $saved = $user->fresh();
 
     expect($saved?->full_name)->toBe('Ann Lee')
         ->and($saved?->email)->toBe('new@example.com');
 });
+
+// A stolen token alone must not be enough to move the account to another inbox (ADR 0007).
+it('requires the current password to change email', function (array $body) {
+    $user = User::factory()->create(['email' => 'ann@example.com']);
+    Sanctum::actingAs($user);
+
+    patchJson('/api/v1/me', ['email' => 'thief@example.com', ...$body])
+        ->assertUnprocessable()
+        ->assertJsonStructure(['error' => ['fields' => ['current_password']]]);
+
+    expect($user->fresh()?->email)->toBe('ann@example.com');
+})->with([
+    'missing' => [[]],
+    'wrong' => [['current_password' => 'wrong999']],
+]);
 
 it('ignores fields that are not editable', function () {
     $user = User::factory()->create();

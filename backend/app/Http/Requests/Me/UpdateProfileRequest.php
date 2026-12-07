@@ -23,6 +23,15 @@ class UpdateProfileRequest extends FormRequest
             'email' => ['sometimes', 'email', 'max:255', Rule::unique('users', 'email')->ignore($this->user())],
             'follow_up_days' => ['sometimes', 'integer', 'between:1,60'],
             'email_reminders' => ['sometimes', 'boolean'],
+            // Changing the email moves password resets to a new inbox, so like a password change it
+            // needs the current password: a stolen token alone can't take the account over (ADR 0007).
+            'current_password' => [Rule::requiredIf(fn () => $this->changesEmail()), 'string', 'current_password:sanctum'],
         ];
+    }
+
+    /** Runs after NormalizesEmail, so "Ann@X.com" counts as the same email as "ann@x.com". */
+    private function changesEmail(): bool
+    {
+        return $this->has('email') && $this->input('email') !== $this->user()?->email;
     }
 }
