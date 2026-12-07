@@ -45,6 +45,35 @@ cd frontend && npm run dev                 # app on http://localhost:5173
 - Health check: http://localhost:8000/api/v1/health
 - Mailpit inbox: http://localhost:8025 (or the `MAILPIT_UI_PORT` you set in `.env`)
 
+## Auth
+
+The API uses [Laravel Sanctum](https://laravel.com/docs/sanctum) tokens ([why not JWT](docs/decisions/0001-sanctum-not-jwt.md)). Send the token as `Authorization: Bearer <token>`. Every error uses one JSON shape ([ADR 0006](docs/decisions/0006-api-error-format.md)).
+
+| Method | Endpoint (under `/api/v1`) | Token | Does |
+|---|---|---|---|
+| POST | `/auth/register` | No | Create an account; returns `{user, token}` |
+| POST | `/auth/login` | No | Returns `{user, token}`; one token per device (`device_name`) |
+| POST | `/auth/logout` | Yes | Revokes this device's token |
+| POST | `/auth/password-reset` | No | Emails a link to `FRONTEND_URL/reset-password` |
+| POST | `/auth/password-reset/confirm` | No | New password from the emailed token; logs out every device |
+| GET / PATCH | `/me` | Yes | Profile and reminder settings |
+| PUT | `/me/password` | Yes | Change password; logs out other devices ([ADR 0007](docs/decisions/0007-change-password-endpoint.md)) |
+
+Tokens expire after 7 days. Login allows 5 attempts per minute; register and password reset allow 5 requests per minute.
+
+Try it (Git Bash):
+
+```bash
+TOKEN=$(curl -s localhost:8000/api/v1/auth/register -H "Content-Type: application/json" \
+  -d '{"full_name":"Ann Lee","email":"ann@example.com","password":"secret123","password_confirmation":"secret123"}' \
+  | sed -E 's/.*"token":"([^"]+)".*/\1/')
+curl -s localhost:8000/api/v1/me -H "Authorization: Bearer $TOKEN"
+curl -s -X POST localhost:8000/api/v1/auth/logout -H "Authorization: Bearer $TOKEN" -w "%{http_code}\n"
+curl -s localhost:8000/api/v1/auth/password-reset -H "Content-Type: application/json" -d '{"email":"ann@example.com"}'
+```
+
+The reset email shows up in Mailpit.
+
 ## Full stack in Docker
 
 Runs everything from images, the way production does:
