@@ -43,7 +43,7 @@ it('returns unauthenticated for a guest', function () {
 });
 
 it('returns json 401 for a guest that sends no Accept header', function () {
-    $this->get('/api/_test/auth')
+    get('/api/_test/auth')
         ->assertUnauthorized()
         ->assertHeader('Content-Type', 'application/json')
         ->assertJsonPath('error.code', 'unauthenticated');
@@ -70,5 +70,5 @@ it('hides exception details when debug is off', function () {
 });
 
 it('leaves non-api routes to laravel', function () {
-    $this->get('/nope')->assertNotFound()->assertDontSee('"error"', false);
+    get('/nope')->assertNotFound()->assertDontSee('"error"', false);
 });
