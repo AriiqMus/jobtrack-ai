@@ -39,6 +39,17 @@ class User extends Authenticatable
     ];
 
     /**
+     * Same defaults as the migration. Without these, a model fresh from create() has null
+     * here until it is reloaded, because the database fills its defaults in on its own side.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'follow_up_days' => 7,
+        'email_reminders' => true,
+    ];
+
+    /**
      * Never included when the model is turned into an array or JSON.
      *
      * @var list<string>
