@@ -52,7 +52,7 @@ class HealthController extends Controller
     private function redisIsUp(): bool
     {
         try {
-            Redis::connection()->ping();
+            Redis::connection('health')->ping();
 
             return true;
         } catch (Throwable $e) {

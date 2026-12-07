@@ -37,12 +37,27 @@ it('returns 503 when the database is unreachable', function () {
 });
 
 it('returns 503 when redis is unreachable', function () {
-    config(['database.redis.default.port' => 1]);
-    Redis::purge('default');
+    config(['database.redis.health.port' => 1]);
+    Redis::purge('health');
 
     getJson('/api/v1/health')
         ->assertStatus(503)
         ->assertExactJson(['status' => 'error', 'database' => 'ok', 'redis' => 'error']);
+});
+
+it('answers within 5 seconds when redis accepts the connection but never replies', function () {
+    // A listening socket we never read from: the OS completes the TCP handshake,
+    // so connecting succeeds, but no reply to PING ever arrives.
+    $server = stream_socket_server('tcp://127.0.0.1:0');
+    $port = (int) substr((string) strrchr((string) stream_socket_get_name($server, false), ':'), 1);
+    config(['database.redis.health.port' => $port]);
+    Redis::purge('health');
+
+    $start = microtime(true);
+    getJson('/api/v1/health')->assertStatus(503);
+
+    expect(microtime(true) - $start)->toBeLessThan(5);
+    fclose($server);
 });
 
 it('does not expose error details', function () {
