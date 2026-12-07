@@ -1,5 +1,7 @@
 # JobTrack AI
 
+[![CI](https://github.com/AriiqMus/jobtrack-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/AriiqMus/jobtrack-ai/actions/workflows/ci.yml)
+
 Track every job application in one place and compare your resume against each job description: a match score, matched and missing skills, and tailored suggestions.
 
 Full specification: [JobTrack AI — Project Documentation.pdf](JobTrack%20AI%20—%20Project%20Documentation.pdf). Decisions that change or clarify the spec: [docs/decisions/](docs/decisions/).
