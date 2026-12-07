@@ -3,6 +3,8 @@
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
 
+use function Pest\Laravel\getJson;
+
 /*
  * GET /api/v1/health reports whether the API can reach its dependencies.
  * These tests use real connections: "down" means pointing a connection at a
@@ -17,19 +19,19 @@ function breakDatabase(string $key, mixed $value): void
 }
 
 it('reports ok when database and redis are reachable', function () {
-    $this->getJson('/api/v1/health')
+    getJson('/api/v1/health')
         ->assertOk()
         ->assertExactJson(['status' => 'ok', 'database' => 'ok', 'redis' => 'ok']);
 });
 
 it('also answers with a trailing slash', function () {
-    $this->getJson('/api/v1/health/')->assertOk();
+    getJson('/api/v1/health/')->assertOk();
 });
 
 it('returns 503 when the database is unreachable', function () {
     breakDatabase('port', 1);
 
-    $this->getJson('/api/v1/health')
+    getJson('/api/v1/health')
         ->assertStatus(503)
         ->assertExactJson(['status' => 'error', 'database' => 'error', 'redis' => 'ok']);
 });
@@ -38,7 +40,7 @@ it('returns 503 when redis is unreachable', function () {
     config(['database.redis.default.port' => 1]);
     Redis::purge('default');
 
-    $this->getJson('/api/v1/health')
+    getJson('/api/v1/health')
         ->assertStatus(503)
         ->assertExactJson(['status' => 'error', 'database' => 'ok', 'redis' => 'error']);
 });
@@ -46,7 +48,7 @@ it('returns 503 when redis is unreachable', function () {
 it('does not expose error details', function () {
     breakDatabase('port', 1);
 
-    $this->getJson('/api/v1/health')
+    getJson('/api/v1/health')
         ->assertStatus(503) // the error path must actually run, or this test proves nothing
         ->assertDontSee('SQLSTATE')
         ->assertDontSee('secret');
@@ -57,7 +59,7 @@ it('answers within 5 seconds when the database host does not respond', function 
     breakDatabase('host', '10.255.255.1');
 
     $start = microtime(true);
-    $this->getJson('/api/v1/health')->assertStatus(503);
+    getJson('/api/v1/health')->assertStatus(503);
 
     expect(microtime(true) - $start)->toBeLessThan(5);
 });
