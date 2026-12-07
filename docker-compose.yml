@@ -1,0 +1,46 @@
+# JobTrack AI — local environment.
+#
+# Daily development (hybrid): start only the backing services and run
+# Laravel and Vite natively:
+#   docker compose up -d db redis mailpit
+#
+# Full stack (run before merging each feature, at least weekly):
+#   docker compose up --build
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-jobtrack}
+      POSTGRES_USER: ${DB_USERNAME:-jobtrack}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-secret}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Runs once, when the pgdata volume is first created: adds jobtrack_test.
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-jobtrack} -d ${DB_DATABASE:-jobtrack}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "${MAILPIT_UI_PORT:-8025}:8025" # web UI: http://localhost:8025 (or MAILPIT_UI_PORT)
+      - "1025:1025" # SMTP
+
+volumes:
+  pgdata:
