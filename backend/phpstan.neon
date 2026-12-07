@@ -1,0 +1,12 @@
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+    # Start at level 5 and raise it as the codebase grows.
+    level: 5
+    paths:
+        - app
+        - config
+        - database
+        - routes
+        - tests

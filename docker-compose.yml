@@ -1,0 +1,98 @@
+# JobTrack AI — local environment.
+#
+# Daily development (hybrid): start only the backing services and run
+# Laravel and Vite natively:
+#   docker compose up -d db redis mailpit
+#
+# Full stack from images (run before merging each feature, at least weekly):
+#   docker compose up --build
+#
+# Both use the same host ports, so run one or the other, not both.
+
+# Settings shared by the three backend services (same image, different command).
+x-backend: &backend
+  build: ./backend
+  environment:
+    APP_NAME: JobTrack AI
+    APP_ENV: local
+    APP_DEBUG: "true"
+    APP_KEY: ${APP_KEY:?Set APP_KEY in .env (cd backend && php artisan key:generate --show)}
+    LOG_CHANNEL: stderr # logs go to `docker compose logs`
+    DB_CONNECTION: pgsql
+    DB_HOST: db # service names are hostnames on the Compose network
+    DB_PORT: 5432
+    DB_DATABASE: ${DB_DATABASE:-jobtrack}
+    DB_USERNAME: ${DB_USERNAME:-jobtrack}
+    DB_PASSWORD: ${DB_PASSWORD:-secret}
+    REDIS_CLIENT: predis
+    REDIS_HOST: redis
+    QUEUE_CONNECTION: redis
+    CACHE_STORE: redis
+    MAIL_MAILER: smtp
+    MAIL_HOST: mailpit
+    MAIL_PORT: 1025
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  api:
+    <<: *backend
+    ports:
+      - "8000:80"
+
+  queue:
+    <<: *backend
+    command: ["php", "artisan", "queue:work", "--tries=3"]
+    healthcheck:
+      disable: true # the image's check probes Caddy, which only runs in the api container
+
+  scheduler:
+    <<: *backend
+    command: ["php", "artisan", "schedule:work"]
+    healthcheck:
+      disable: true
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:5173"
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-jobtrack}
+      POSTGRES_USER: ${DB_USERNAME:-jobtrack}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-secret}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Runs once, when the pgdata volume is first created: adds jobtrack_test.
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-jobtrack} -d ${DB_DATABASE:-jobtrack}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "${MAILPIT_UI_PORT:-8025}:8025" # web UI: http://localhost:8025 (or MAILPIT_UI_PORT)
+      - "1025:1025" # SMTP
+
+volumes:
+  pgdata:
