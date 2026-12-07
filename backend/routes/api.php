@@ -1,9 +1,29 @@
 <?php
 
+use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\HealthController;
+use App\Http\Controllers\Api\V1\MeController;
+use App\Http\Controllers\Api\V1\PasswordResetController;
 use Illuminate\Support\Facades\Route;
 
 // Every endpoint is versioned under /api/v1 (the "api" prefix is added in bootstrap/app.php).
 Route::prefix('v1')->group(function () {
     Route::get('/health', HealthController::class);
+
+    // Public auth endpoints, rate limited (limits are defined in AppServiceProvider).
+    Route::prefix('auth')->name('auth.')->group(function () {
+        Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:auth')->name('register');
+        Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login')->name('login');
+        Route::post('/password-reset', [PasswordResetController::class, 'request'])->middleware('throttle:auth')->name('password-reset');
+        Route::post('/password-reset/confirm', [PasswordResetController::class, 'confirm'])->middleware('throttle:auth')->name('password-reset.confirm');
+    });
+
+    // Everything below needs a valid, unexpired Bearer token.
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::post('/auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
+
+        Route::get('/me', [MeController::class, 'show'])->name('me.show');
+        Route::patch('/me', [MeController::class, 'update'])->name('me.update');
+        Route::put('/me/password', [MeController::class, 'updatePassword'])->name('me.password');
+    });
 });

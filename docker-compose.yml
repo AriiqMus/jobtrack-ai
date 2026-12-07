@@ -16,6 +16,7 @@ x-backend: &backend
     APP_NAME: JobTrack AI
     APP_ENV: local
     APP_DEBUG: "true"
+    FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173} # reset links and CORS
     APP_KEY: ${APP_KEY:?Set APP_KEY in .env (cd backend && php artisan key:generate --show)}
     LOG_CHANNEL: stderr # logs go to `docker compose logs`
     DB_CONNECTION: pgsql
