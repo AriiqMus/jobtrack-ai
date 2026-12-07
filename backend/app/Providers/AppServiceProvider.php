@@ -44,5 +44,11 @@ class AppServiceProvider extends ServiceProvider
     {
         // Register and password-reset requests: 5 per minute from one IP address.
         RateLimiter::for('auth', fn (Request $request) => Limit::perMinute(5)->by($request->ip()));
+
+        // Login: 5 attempts per minute per account and IP. The email is normalised the same way
+        // as at login, so "Ann@x.com" and "ann@x.com" share one counter.
+        RateLimiter::for('login', fn (Request $request) => Limit::perMinute(5)->by(
+            strtolower(trim($request->string('email')->toString())).'|'.$request->ip()
+        ));
     }
 }
