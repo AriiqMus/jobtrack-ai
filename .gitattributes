@@ -1,0 +1,11 @@
+# Store and check out every text file with LF endings, whatever the machine's core.autocrlf says.
+* text=auto eol=lf
+
+# Binary files: never touch their bytes.
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff2 binary
