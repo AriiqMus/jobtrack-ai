@@ -1,0 +1,12 @@
+# Secrets: every .env stays local; .env.example documents the variables.
+.env
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Superpowers execution scratch space
+.superpowers/
