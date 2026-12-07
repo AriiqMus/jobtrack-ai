@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Models\User;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -25,6 +27,17 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configurePasswordRules();
         $this->configureRateLimits();
+        $this->configurePasswordResetLink();
+    }
+
+    /**
+     * Reset emails link to the React page, not to a Laravel route: this API has no web pages.
+     * The page reads token and email from the query string and posts them to /auth/password-reset/confirm.
+     */
+    private function configurePasswordResetLink(): void
+    {
+        ResetPassword::createUrlUsing(fn (User $user, string $token) => config('app.frontend_url')
+            .'/reset-password?token='.$token.'&email='.urlencode($user->email));
     }
 
     /** The one place password strength is defined; every Form Request uses Password::defaults(). */
