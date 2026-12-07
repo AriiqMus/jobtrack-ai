@@ -4,10 +4,62 @@
 # Laravel and Vite natively:
 #   docker compose up -d db redis mailpit
 #
-# Full stack (run before merging each feature, at least weekly):
+# Full stack from images (run before merging each feature, at least weekly):
 #   docker compose up --build
+#
+# Both use the same host ports, so run one or the other, not both.
+
+# Settings shared by the three backend services (same image, different command).
+x-backend: &backend
+  build: ./backend
+  environment:
+    APP_NAME: JobTrack AI
+    APP_ENV: local
+    APP_DEBUG: "true"
+    APP_KEY: ${APP_KEY:?Set APP_KEY in .env (cd backend && php artisan key:generate --show)}
+    LOG_CHANNEL: stderr # logs go to `docker compose logs`
+    DB_CONNECTION: pgsql
+    DB_HOST: db # service names are hostnames on the Compose network
+    DB_PORT: 5432
+    DB_DATABASE: ${DB_DATABASE:-jobtrack}
+    DB_USERNAME: ${DB_USERNAME:-jobtrack}
+    DB_PASSWORD: ${DB_PASSWORD:-secret}
+    REDIS_CLIENT: predis
+    REDIS_HOST: redis
+    QUEUE_CONNECTION: redis
+    CACHE_STORE: redis
+    MAIL_MAILER: smtp
+    MAIL_HOST: mailpit
+    MAIL_PORT: 1025
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
 
 services:
+  api:
+    <<: *backend
+    ports:
+      - "8000:80"
+
+  queue:
+    <<: *backend
+    command: ["php", "artisan", "queue:work", "--tries=3"]
+    healthcheck:
+      disable: true # the image's check probes Caddy, which only runs in the api container
+
+  scheduler:
+    <<: *backend
+    command: ["php", "artisan", "schedule:work"]
+    healthcheck:
+      disable: true
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:5173"
+
   db:
     image: postgres:16-alpine
     environment:
