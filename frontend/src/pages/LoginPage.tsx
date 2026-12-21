@@ -13,7 +13,7 @@ export function LoginPage() {
   const notice = state?.reason ? NOTICES[state.reason] : null
 
   return (
-    <main className="mx-auto max-w-sm space-y-4 p-8">
+    <main className="space-y-4">
       <h1 className="text-2xl font-semibold">Log in</h1>
       {notice && (
         <Alert>

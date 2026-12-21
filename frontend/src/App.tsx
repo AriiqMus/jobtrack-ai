@@ -5,13 +5,17 @@
  *   /                 → /dashboard or /login, depending on whether a token is stored
  *   /login, /register → only for guests (GuestOnly)
  *   /reset-password   → anyone: a reset link must work even if this browser is logged in
- *   everything else in the sidebar → only for logged-in users (RequireAuth)
+ *   everything else in the sidebar → only for logged-in users (RequireAuth), in AppLayout
+ *
+ * Login, register and reset share AuthLayout (centred, no sidebar).
  */
 import { Navigate, Route, Routes } from 'react-router'
 import { getToken } from '@/api/token'
 import { AuthEvents } from '@/components/auth/AuthEvents'
 import { GuestOnly } from '@/components/auth/GuestOnly'
 import { RequireAuth } from '@/components/auth/RequireAuth'
+import { AppLayout } from '@/components/layout/AppLayout'
+import { AuthLayout } from '@/components/layout/AuthLayout'
 import { ComingSoonPage } from '@/pages/ComingSoonPage'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { LoginPage } from '@/pages/LoginPage'
@@ -24,20 +28,23 @@ function App() {
       <Routes>
         <Route path="/" element={<Navigate to={getToken() ? '/dashboard' : '/login'} replace />} />
 
-        <Route element={<GuestOnly />}>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<ComingSoonPage title="Create your account" />} />
+        <Route element={<AuthLayout />}>
+          <Route element={<GuestOnly />}>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<ComingSoonPage title="Create your account" />} />
+          </Route>
+          <Route path="/reset-password" element={<ComingSoonPage title="Reset your password" />} />
         </Route>
 
-        <Route path="/reset-password" element={<ComingSoonPage title="Reset your password" />} />
-
         <Route element={<RequireAuth />}>
-          <Route path="/dashboard" element={<DashboardPage />} />
-          <Route path="/applications" element={<ComingSoonPage title="Applications" />} />
-          <Route path="/resumes" element={<ComingSoonPage title="Resumes" />} />
-          <Route path="/matcher" element={<ComingSoonPage title="Job Matcher" />} />
-          <Route path="/reminders" element={<ComingSoonPage title="Reminders" />} />
-          <Route path="/settings" element={<ComingSoonPage title="Settings" />} />
+          <Route element={<AppLayout />}>
+            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/applications" element={<ComingSoonPage title="Applications" />} />
+            <Route path="/resumes" element={<ComingSoonPage title="Resumes" />} />
+            <Route path="/matcher" element={<ComingSoonPage title="Job Matcher" />} />
+            <Route path="/reminders" element={<ComingSoonPage title="Reminders" />} />
+            <Route path="/settings" element={<ComingSoonPage title="Settings" />} />
+          </Route>
         </Route>
 
         <Route path="*" element={<NotFoundPage />} />
