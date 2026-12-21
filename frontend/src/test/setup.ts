@@ -6,6 +6,16 @@
 // end up on an expect() the tests never use ("Invalid Chai property").
 import type {} from '@testing-library/jest-dom/vitest' // types only, erased at runtime
 import * as matchers from '@testing-library/jest-dom/matchers'
-import { expect } from 'vitest'
+import { afterAll, afterEach, beforeAll, expect } from 'vitest'
+import { server } from './server'
 
 expect.extend(matchers)
+
+// The fake API (see server.ts). 'error' makes any request without a handler fail the test,
+// so a test can never silently reach a real server or skip a call it should have mocked.
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
+afterEach(() => {
+  server.resetHandlers() // drop the handlers this test added
+  localStorage.clear() // no token or other state carries over to the next test
+})
+afterAll(() => server.close())
