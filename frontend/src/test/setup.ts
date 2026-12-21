@@ -7,6 +7,7 @@
 import type {} from '@testing-library/jest-dom/vitest' // types only, erased at runtime
 import * as matchers from '@testing-library/jest-dom/matchers'
 import { afterAll, afterEach, beforeAll, expect } from 'vitest'
+import { clearToken } from '@/api/token'
 import { server } from './server'
 
 expect.extend(matchers)
@@ -16,6 +17,7 @@ expect.extend(matchers)
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
   server.resetHandlers() // drop the handlers this test added
+  clearToken() // also resets the in-memory session-end reason
   localStorage.clear() // no token or other state carries over to the next test
 })
 afterAll(() => server.close())

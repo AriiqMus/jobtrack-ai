@@ -8,7 +8,14 @@
 
 export const TOKEN_KEY = 'jobtrack.token'
 
+/** Why the last session ended, when the user should be told (shown on the login page). */
+export type SessionEndReason = 'expired'
+
 const listeners = new Set<() => void>()
+
+// Kept in memory only: it matters for the redirect right after the session ends, not after
+// a reload. Reset whenever a new token is stored.
+let sessionEndReason: SessionEndReason | null = null
 
 function notify(): void {
   listeners.forEach((listener) => listener())
@@ -19,13 +26,23 @@ export function getToken(): string | null {
 }
 
 export function setToken(token: string): void {
+  sessionEndReason = null
   localStorage.setItem(TOKEN_KEY, token)
   notify()
 }
 
-export function clearToken(): void {
+/**
+ * Removes the token. Pass a reason when the user didn't choose this (e.g. 'expired' after a
+ * 401), so the redirect to /login can explain it. An ordinary logout passes nothing.
+ */
+export function clearToken(reason: SessionEndReason | null = null): void {
+  sessionEndReason = reason
   localStorage.removeItem(TOKEN_KEY)
   notify()
+}
+
+export function getSessionEndReason(): SessionEndReason | null {
+  return sessionEndReason
 }
 
 /**

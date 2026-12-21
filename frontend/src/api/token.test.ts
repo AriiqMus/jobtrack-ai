@@ -1,4 +1,11 @@
-import { clearToken, getToken, setToken, subscribeToken, TOKEN_KEY } from './token'
+import {
+  clearToken,
+  getSessionEndReason,
+  getToken,
+  setToken,
+  subscribeToken,
+  TOKEN_KEY,
+} from './token'
 
 it('stores, reads and clears the token', () => {
   setToken('t1')
@@ -6,6 +13,20 @@ it('stores, reads and clears the token', () => {
 
   clearToken()
   expect(getToken()).toBeNull()
+})
+
+it('remembers why the session ended until the next token is stored', () => {
+  setToken('t1')
+  expect(getSessionEndReason()).toBeNull()
+
+  clearToken('expired')
+  expect(getSessionEndReason()).toBe('expired')
+
+  setToken('t2')
+  expect(getSessionEndReason()).toBeNull()
+
+  clearToken() // an ordinary logout has no reason to show
+  expect(getSessionEndReason()).toBeNull()
 })
 
 it('notifies subscribers on set and clear', () => {

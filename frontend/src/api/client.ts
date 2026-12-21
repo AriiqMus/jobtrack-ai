@@ -14,7 +14,8 @@ const GENERIC_MESSAGE = 'Something went wrong. Please try again.'
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
 
-// Set by <AuthEvents> (it can navigate; this module can't). Called after the token is cleared.
+// Set by <AuthEvents>, which drops the cached data of the session that just ended.
+// Called after the token is cleared.
 let unauthorizedHandler: (() => void) | null = null
 
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
@@ -52,7 +53,7 @@ export async function apiFetch<T>(
   // password at login) it's an ordinary error for the form to show.
   // The getToken() check skips a late 401 for an old token after the user logged in again.
   if (response.status === 401 && token && getToken() === token) {
-    clearToken()
+    clearToken('expired') // RequireAuth sends the user to /login with this reason
     unauthorizedHandler?.()
   }
 

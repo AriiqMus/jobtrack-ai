@@ -2,7 +2,7 @@ import { http, HttpResponse } from 'msw'
 import { apiUrl, server } from '@/test/server'
 import { apiFetch, setUnauthorizedHandler } from './client'
 import { ApiError } from './errors'
-import { getToken, setToken } from './token'
+import { getSessionEndReason, getToken, setToken } from './token'
 
 afterEach(() => setUnauthorizedHandler(null))
 
@@ -121,6 +121,7 @@ it('clears the token and reports a 401 on an authenticated call', async () => {
   expect(error.status).toBe(401)
   expect(getToken()).toBeNull()
   expect(onUnauthorized).toHaveBeenCalledTimes(1)
+  expect(getSessionEndReason()).toBe('expired') // so /login can say why
 })
 
 it('keeps a newer token when a late 401 arrives for an old one', async () => {
