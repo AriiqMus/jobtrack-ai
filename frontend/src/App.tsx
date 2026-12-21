@@ -20,6 +20,7 @@ import { ComingSoonPage } from '@/pages/ComingSoonPage'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
+import { RegisterPage } from '@/pages/RegisterPage'
 
 function App() {
   return (
@@ -31,7 +32,7 @@ function App() {
         <Route element={<AuthLayout />}>
           <Route element={<GuestOnly />}>
             <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<ComingSoonPage title="Create your account" />} />
+            <Route path="/register" element={<RegisterPage />} />
           </Route>
           <Route path="/reset-password" element={<ComingSoonPage title="Reset your password" />} />
         </Route>
