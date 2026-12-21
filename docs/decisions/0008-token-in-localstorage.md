@@ -16,7 +16,7 @@ Store the token in `localStorage` under the key `jobtrack.token`. Only `frontend
   - Any 401 on a request that sent a token clears it (`apiFetch`).
   - Logout clears it even if the API call fails, and the server revokes it.
   - A successful password reset clears it, because the server has logged out every device.
-- **Tabs stay in sync.** The browser fires a `storage` event in every *other* tab when one tab changes `localStorage`. `subscribeToken` listens for it, including `key: null` from `localStorage.clear()`. A tab whose token was removed goes to login. A tab whose token was replaced reloads the user, so it never shows one user's name with another user's token.
+- **Tabs stay in sync.** The browser fires a `storage` event in every *other* tab when one tab changes `localStorage`. `subscribeToken` listens for it, including `key: null` from `localStorage.clear()`. A tab whose token was removed goes to login. A tab whose token was replaced empties its whole query cache and reloads the user, so it never shows one user's name or data with another user's token.
 - **The token is never logged, and never put in a URL.**
 
 ## Alternatives considered

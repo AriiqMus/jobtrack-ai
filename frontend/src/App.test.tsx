@@ -143,8 +143,10 @@ it('follows another tab clearing all storage', async () => {
 
 it('follows a different user logging in in another tab', async () => {
   loginAsAnn()
-  renderWithProviders(<App />, { route: '/dashboard' })
+  const { queryClient } = renderWithProviders(<App />, { route: '/dashboard' })
   await screen.findByRole('heading', { name: 'Hi, Ann Lee' })
+  // Stands in for Ann's data from later features (applications, resumes…).
+  queryClient.setQueryData(['applications'], ['Ann’s application'])
 
   act(() => {
     localStorage.setItem(TOKEN_KEY, 't-bob')
@@ -152,4 +154,6 @@ it('follows a different user logging in in another tab', async () => {
   })
 
   expect(await screen.findByRole('heading', { name: 'Hi, Bob Day' })).toBeInTheDocument()
+  // Nothing of Ann's may survive into Bob's session in this tab.
+  expect(queryClient.getQueryData(['applications'])).toBeUndefined()
 })

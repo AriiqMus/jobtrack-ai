@@ -14,7 +14,6 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { setUnauthorizedHandler } from '@/api/client'
 import { getToken, TOKEN_KEY } from '@/api/token'
-import { ME_QUERY_KEY } from '@/hooks/useAuth'
 
 export function AuthEvents() {
   const queryClient = useQueryClient()
@@ -33,8 +32,10 @@ export function AuthEvents() {
       if (getToken() === null) {
         queryClient.removeQueries()
       } else {
-        // Possibly a different user: reload /me with the new token.
-        void queryClient.resetQueries({ queryKey: ME_QUERY_KEY })
+        // Possibly a different user. Empty the whole cache, not just ['me'], so none of the
+        // previous user's data can show under the new user's name; what's on screen
+        // (including /me) refetches with the new token.
+        void queryClient.resetQueries()
       }
     }
 
