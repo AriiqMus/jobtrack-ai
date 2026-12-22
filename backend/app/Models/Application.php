@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * A job application tracked by one user (spec §7.2, M2).
@@ -108,6 +109,81 @@ class Application extends Model
                 return $this->fromDateTime($instant->utc());
             },
         );
+    }
+
+    /**
+     * Create an application for $owner with its first history row (from null to the
+     * starting status), in one transaction. A missing or null status means Saved.
+     *
+     * Week 8: schedule the follow-up reminder here when created as Applied.
+     *
+     * @param  array<string, mixed>  $attributes  validated fields; user_id is ignored
+     */
+    public static function createFor(User $owner, array $attributes): self
+    {
+        return DB::transaction(function () use ($owner, $attributes): self {
+            $application = new self($attributes);
+            $application->user_id = $owner->id; // not fillable, so set directly
+            $application->status = $attributes['status'] ?? ApplicationStatus::Saved;
+            $application->fillDateAppliedIfApplying();
+            $application->save();
+
+            $application->recordStatusChange(null, $application->status);
+
+            // Reload, so columns the caller didn't send are present (as null) too.
+            return $application->refresh();
+        });
+    }
+
+    /**
+     * Move to $to and write one history row, in one transaction. Returns false, and
+     * writes nothing, when the application already has that status.
+     *
+     * The row is re-read with a lock (SELECT ... FOR UPDATE), so a second change to
+     * the same application waits for this one, and "from" is always the status
+     * actually stored, even if this model instance is out of date.
+     *
+     * Week 8: schedule the follow-up reminder here when moving to Applied.
+     */
+    public function changeStatus(ApplicationStatus $to): bool
+    {
+        return DB::transaction(function () use ($to): bool {
+            $locked = self::query()->lockForUpdate()->findOrFail($this->id);
+            $from = $locked->status;
+            $changed = $from !== $to;
+
+            if ($changed) {
+                $locked->status = $to;
+                $locked->fillDateAppliedIfApplying();
+                $locked->save();
+                $locked->recordStatusChange($from, $to);
+            }
+
+            // Bring this instance up to date with what is stored.
+            $this->setRawAttributes($locked->getAttributes(), true);
+
+            return $changed;
+        });
+    }
+
+    /**
+     * An application that becomes Applied without a date gets today's date in the
+     * users' timezone. A date the user entered is never overwritten.
+     */
+    private function fillDateAppliedIfApplying(): void
+    {
+        if ($this->status === ApplicationStatus::Applied && $this->date_applied === null) {
+            $this->date_applied = Carbon::parse(now(config('app.user_timezone'))->toDateString());
+        }
+    }
+
+    private function recordStatusChange(?ApplicationStatus $from, ApplicationStatus $to): void
+    {
+        $this->statusHistory()->create([
+            'from_status' => $from,
+            'to_status' => $to,
+            'changed_at' => now(),
+        ]);
     }
 
     /**
