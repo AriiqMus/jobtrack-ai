@@ -1,6 +1,6 @@
 # Feature 4: Application tracker API — design
 
-Date: 2026-12-22 · Status: awaiting approval · Spec reference: *JobTrack AI — Project Documentation*, M2, FR-04–FR-09, §7.1, §7.2 `applications` and `status_history`, §8, §8.2, Week 3
+Date: 2026-12-22 · Status: Approved · Spec reference: *JobTrack AI — Project Documentation*, M2, FR-04–FR-09, §7.1, §7.2 `applications` and `status_history`, §8, §8.2, Week 3
 
 ## Objective and the problem it solves
 
@@ -29,7 +29,10 @@ It is the backend for the Week 4 Kanban board, table and detail page. Reminders 
 
 ## Non-goals (later features)
 
-- **Scheduling a follow-up reminder on status change.** Spec §8 says the status endpoint does this, but the `reminders` table, model and email arrive in Week 8. Week 8 adds one call inside the status change; nothing here should anticipate it beyond keeping the status change in one place (decision 6).
+- **Scheduling reminders.** Spec §8 says the status endpoint schedules a follow-up reminder, but the `reminders` table, model and email arrive in Week 8. Week 8 needs hooks in three places, and this feature keeps each of them in one method so there is one place to change:
+  - a status change to `Applied` (`Application::changeStatus`, decision 6): follow-up reminder;
+  - an application created as `Applied` (`Application::createFor`, decision 7): follow-up reminder;
+  - wherever `interview_at` is set or changed, on create and on edit: interview reminder (FR-18).
 - **Linking match analyses to applications.** `match_analyses.application_id` arrives in Week 7.
 - **Dashboard counts, response rate, interview rate.** Week 8. They will be computed from `applications` and `status_history`, which is why history is recorded from the first row.
 - **Scramble API docs and the Filament admin panel.** Moved again, by your decision, to after the tracker. The earlier specs called these "Feature 4"; they now get a later feature number.
@@ -74,7 +77,7 @@ My calls, which you can correct, are numbered below.
 | `salary_min`, `salary_max` | integer, nullable | RM per month, 0–1,000,000; `salary_max` ≥ `salary_min` when both are given |
 | `status` | varchar(20), default `Saved` | one of the `ApplicationStatus` enum values |
 | `date_applied` | date, nullable | `Y-m-d` |
-| `interview_at` | timestamptz, nullable | ISO 8601 with an offset, stored in UTC |
+| `interview_at` | timestamptz, nullable | ISO 8601 with an offset; converted to UTC in one place on the model (a set mutator), so create and edit both store UTC |
 | `job_description` | text, nullable | up to 20,000 characters (my call: long enough for any real posting, short enough to keep the Week 6 AI prompt bounded) |
 | `notes` | text, nullable | up to 10,000 characters |
 | `created_at`, `updated_at` | timestamptz | |
@@ -93,7 +96,8 @@ My calls, which you can correct, are numbered below.
 4. **Relationships:** `User hasMany Application`; `Application belongsTo User`; `Application hasMany StatusHistory` (as `statusHistory()`, ordered newest first); `StatusHistory belongsTo Application`.
 
 5. **Ownership: a policy that denies as 404.** `ApplicationPolicy` has `view`, `update` and `delete`, each allowing only `$application->user_id === $user->id`, and otherwise returning `Response::denyAsNotFound()`. Laravel turns that into a 404 HttpException, which the existing `ApiExceptionRenderer` renders as `404 not_found`, the same as an ID that doesn't exist.
-   - The controller calls `Gate::authorize(...)` (or `$this->authorize`) on every `{id}` route.
+   - **Ownership is checked before validation.** For the routes with a body (`PATCH /applications/{id}`, `POST /applications/{id}/status`), the Form Request's `authorize()` returns `Gate::inspect('update', $this->route('application'))`. Laravel runs `authorize()` before the rules, so an invalid body sent to another user's application gets the same 404 as an unknown UUID, never a 422.
+   - `GET` and `DELETE /applications/{id}` have no Form Request; the controller calls `Gate::authorize(...)`.
    - The list endpoint doesn't use the policy: it starts from `$request->user()->applications()`, so other users' rows are never in the query.
    - An ID that isn't a valid UUID returns 404, not a 500 from Postgres: the route gets `->whereUuid('application')`.
    - **An ADR records "other users' records are 404, not 403"**, because resumes, analyses and reminders will follow the same rule.
@@ -101,16 +105,16 @@ My calls, which you can correct, are numbered below.
 6. **One model method owns every status change: `Application::changeStatus(ApplicationStatus $to): bool`.**
    - Inside a database transaction it locks the row (`lockForUpdate`), and if the status really changes, it updates `status`, writes one `status_history` row (`from` = old status, `to` = new, `changed_at` = now) and returns `true`.
    - The same status again is a no-op: no update, no history row, returns `false`, and the endpoint still answers 200.
-   - **Moving to `Applied` sets `date_applied` to today (in the app timezone) if it is empty.** It never overwrites a date the user entered.
+   - **Moving to `Applied` sets `date_applied` to today if it is empty.** It never overwrites a date the user entered. "Today" is the date in the users' timezone, `config('app.user_timezone')` (env `APP_USER_TIMEZONE`, default `Asia/Kuala_Lumpur`). The app timezone stays UTC, so every stored timestamp stays UTC. Example: at 2027-01-09 17:30 UTC it is already 2027-01-10 in Kuala Lumpur, so `date_applied` is 2027-01-10.
    - Any status can move to any other, including back from `Rejected`: drag-and-drop on the Kanban board needs free moves, and people do get un-rejected.
-   - Week 8 adds the reminder scheduling here, so there is exactly one place to change.
+   - This is one of the three places Week 8 adds reminder hooks; see "Scheduling reminders" under Non-goals.
 
-7. **Creating an application** (`POST /applications`) takes every field in decision 1 except `user_id`, plus an optional `status` (default `Saved`), so someone can log a job they applied to last week.
-   - In one transaction: create the row, then write the first history row with `from_status = null` and `to_status` = the starting status.
+7. **Creating an application** (`POST /applications`) takes every field in decision 1 except `user_id`, plus an optional `status` (default `Saved`; `"status": null` also means `Saved`), so someone can log a job they applied to last week.
+   - In one transaction: create the row, then write the first history row with `from_status = null` and `to_status` = the starting status. The model is refreshed from the database before it's returned, so the 201 response has every field (unsent ones as `null`, not missing).
    - The `Applied` rule from decision 6 applies here too: created as `Applied` with no `date_applied` means today. The rule lives in one private helper used by both paths.
 
-8. **Editing** (`PATCH /applications/{id}`) accepts any subset of the decision-1 fields; only the fields sent change. Sending `status` returns `422 validation_error` on `status` with the message "Change the status with POST /applications/{id}/status." (rule: `prohibited`). This is what guarantees no status change skips history.
-   - The `salary_max` ≥ `salary_min` check compares against the stored value when only one of the two is sent.
+8. **Editing** (`PATCH /applications/{id}`) accepts any subset of the decision-1 fields; only the fields sent change. Sending a `status` key at all, even `"status": null`, returns `422 validation_error` on `status` with the message "Change the status with POST /applications/{id}/status." (rule: `missing`; the shared field rules for `status` are not used here). This is what guarantees no status change skips history.
+   - The `salary_max` ≥ `salary_min` check compares against the stored value when only one of the two is sent. Numeric strings (`"5000"`, which the `integer` rule accepts) are cast to integers before comparing, on create and on edit, so the check compares numbers, not strings.
    - Sending `null` clears an optional field.
 
 9. **Status change** (`POST /applications/{id}/status`) takes `{"status": "Interview"}`, required, one of the enum values. It returns the application with its history, so the detail page can redraw its timeline from one response.
@@ -129,7 +133,7 @@ My calls, which you can correct, are numbered below.
 
    - Parameter names follow spec §8 (`?status=`, `?source=`, `?search=`, `?ordering=` with the `-` prefix). `date_from`/`date_to` are my names for the spec's "filter by date" (FR-08).
    - The response is Laravel's standard paginated resource shape: `{"data": [...], "links": {...}, "meta": {...}}`. `meta.total` lets the frontend show "42 applications".
-   - List items don't include history (keeps the list query to one table); the detail endpoint does.
+   - List items leave out `status_history`, `job_description` and `notes`: the board and table never show them, and a page of 100 full job descriptions could be 2 MB. The detail, create, edit and status responses include all three.
 
 11. **`ApplicationResource`** returns `id`, `company`, `job_title`, `location`, `job_url`, `source`, `salary_min`, `salary_max`, `status`, `date_applied` (`Y-m-d` or null), `interview_at` (ISO 8601 or null), `job_description`, `notes`, `created_at`, `updated_at`, and `status_history` only when loaded (`whenLoaded`). Each history item is `{id, from_status, to_status, changed_at}`, newest first. `user_id` is not returned: the caller is always the owner.
     - Single responses use `{"data": {...}}`, the same as `/me`.
@@ -137,7 +141,7 @@ My calls, which you can correct, are numbered below.
 12. **Deleting** is permanent (my call; the spec has no archive or trash). Cascade deletes the history. Returns 204.
 
 13. **Factory and seeder:**
-    - `ApplicationFactory` with realistic Malaysian companies, titles and locations, and one state per status (for example `->interview()`), which also creates a consistent history (`null → Saved → Applied → Interview`) and fills `date_applied` from `Applied` onwards and `interview_at` for `Interview`.
+    - `ApplicationFactory` with realistic Malaysian companies, titles and locations, and a state for each status, which also creates a consistent history (`null → Saved → Applied → Interview`) and fills `date_applied` from `Applied` onwards and `interview_at` for `Interview`. If `date_applied` is given, the `Applied` history row is dated that same day, with earlier steps before it and later steps after it.
     - `StatusHistoryFactory` for tests that need history rows directly.
     - `DatabaseSeeder` gives the existing `test@example.com` user about 25 applications spread across all six statuses and all sources, with `date_applied` over the last eight weeks, so the Week 4 board and the Week 8 weekly chart have something to show.
 
@@ -184,8 +188,10 @@ Policies are found automatically by Laravel's naming convention (`Application` �
 - **Create:** 201 with defaults (`Saved`, one history row from null); created as `Applied` gets today's `date_applied`; an explicit `date_applied` is kept; each validation rule (missing company/title, bad URL, unknown status or source, `salary_max` < `salary_min`, over-long text); `user_id` in the body is ignored.
 - **List:** only the caller's rows; each filter alone and combined; search is case-insensitive, matches company or title, and treats `%` literally; each `ordering` value both ways, with nulls last; the default order; `per_page` bounds (0 and 101 are 422); bad parameter values are 422; the paginated shape.
 - **Show:** includes history newest first; another user's ID and a random UUID both give the same 404 body; a non-UUID gives 404.
-- **Update:** partial update; clearing a field with null; `status` in the body is 422 with the pointer message; salary check against the stored value; another user's application is 404 and unchanged.
-- **Status change:** writes one row with correct from/to; same status is 200 and writes nothing; moving to `Applied` fills an empty `date_applied` and keeps an existing one; moving back from `Rejected` works; another user's is 404 and writes nothing; invalid status is 422.
+- **Update:** partial update; clearing a field with null; `status` in the body (including `null`) is 422 with the pointer message; salary check against the stored value and with numeric strings; `interview_at` with an offset is stored in UTC; another user's application is 404 and unchanged, and an invalid body sent to it gets the same 404 as an unknown UUID.
+- **Status change:** writes one row with correct from/to; same status is 200 and writes nothing; moving to `Applied` fills an empty `date_applied` (in Kuala Lumpur's date) and keeps an existing one; moving back from `Rejected` works; another user's is 404 and writes nothing, even with an invalid body; invalid status is 422.
+- **List extras:** list items have no `job_description` or `notes`; ordering tests use fixed values, not random factory data.
+- **Timezone:** the Postgres session reports `UTC`.
 - **Delete:** 204, row and history gone; another user's is 404 and still exists.
 - **Auth:** every endpoint without a token is `401 unauthenticated`.
 - **Unit:** `changeStatus` return values and history rows; enum values match the spec strings.
@@ -195,7 +201,10 @@ Policies are found automatically by Laravel's naming convention (`Application` �
 
 - **Postgres-only `ILIKE`.** Tests already run on Postgres (`jobtrack_test`), never SQLite, so this is safe. If that ever changed, search would need `LOWER(...) LIKE`.
 - **Two status changes at once** (two tabs dragging the same card) could both read the same old status and write wrong `from_status` values. `lockForUpdate` inside the transaction serialises them.
-- **Timezones.** `interview_at` is stored in UTC and returned with an offset. "Today" for `date_applied` uses the app timezone (`config/app.php` hard-codes `'timezone' => 'UTC'`). Between midnight and 8 a.m. Malaysian time, UTC is still on the previous day, so an application moved to Applied then gets yesterday's date. The fix is changing that setting to `Asia/Kuala_Lumpur`. It's noted here but not done, because it changes every timestamp the app writes.
+- **Timezones.** Three rules keep times right:
+  - The app timezone stays UTC, so every timestamp Laravel writes is UTC.
+  - The Postgres connection is pinned to UTC (`'timezone' => 'UTC'` in the `pgsql` connection config, which Laravel applies on every connection). Laravel sends timestamps without an offset, so a session in another timezone would shift every `timestamptz` value. Native development and Docker use the same `postgres:16-alpine` container, which defaults to UTC, but nothing pinned it until now; a test checks `SHOW timezone`.
+  - Only "today" for `date_applied` uses Malaysian time (decision 6). Without that, between midnight and 8 a.m. in Malaysia, UTC is still on the previous day.
 - **Schedule.** The Week 3 slot (14–20 Dec) has passed. Holding scope to the table above, with Scramble and Filament deferred, is how this catches up.
 
 ## Left to the builder
