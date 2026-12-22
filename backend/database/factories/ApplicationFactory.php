@@ -99,14 +99,10 @@ class ApplicationFactory extends Factory
                 $application->date_applied = Carbon::parse($appliedAt->toDateString());
             }
 
-            $times = [];
-            foreach ($path as $i => $step) {
-                $offset = $i - $appliedIndex;
-                $times[] = match (true) {
-                    $offset < 0 => $appliedAt->subDays(fake()->numberBetween(1, 5)),
-                    $offset === 0 => $appliedAt,
-                    default => $this->laterStep($appliedAt, $offset, $now),
-                };
+            // Saved is the only step before Applied; each later step builds on the one before it.
+            $times = [$appliedAt->subDays(fake()->numberBetween(1, 5)), $appliedAt];
+            for ($i = $appliedIndex + 1; $i < count($path); $i++) {
+                $times[] = $this->nextStep($times[$i - 1], $now);
             }
         }
 
@@ -129,13 +125,13 @@ class ApplicationFactory extends Factory
     }
 
     /**
-     * A later step $offset steps after Applied: some days later, or, if that would be
-     * in the future (a recent date_applied), minutes later, so the order still holds.
+     * The step after $previous: 2 to 6 days later, or one minute later if that would be
+     * in the future (a recent date_applied), so the order always holds.
      */
-    private function laterStep(CarbonImmutable $appliedAt, int $offset, CarbonImmutable $now): CarbonImmutable
+    private function nextStep(CarbonImmutable $previous, CarbonImmutable $now): CarbonImmutable
     {
-        $daysLater = $appliedAt->addDays($offset * fake()->numberBetween(2, 6));
+        $daysLater = $previous->addDays(fake()->numberBetween(2, 6));
 
-        return $daysLater->lessThanOrEqualTo($now) ? $daysLater : $appliedAt->addMinutes($offset);
+        return $daysLater->lessThanOrEqualTo($now) ? $daysLater : $previous->addMinute();
     }
 }
