@@ -96,6 +96,9 @@ return [
             'prefix' => '',
             'prefix_indexes' => true,
             'search_path' => 'public',
+            // Laravel sends timestamps without an offset, so the session timezone decides
+            // what they mean. Pinned to UTC on every connection, whatever the server's default.
+            'timezone' => 'UTC',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
             'options' => [
                 // pdo_pgsql passes this to libpq as connect_timeout (seconds), so an
