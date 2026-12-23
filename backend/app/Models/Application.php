@@ -7,6 +7,7 @@ use App\Enums\ApplicationStatus;
 use Carbon\CarbonImmutable;
 use Database\Factories\ApplicationFactory;
 use DateTimeInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -61,6 +62,25 @@ class Application extends Model
         'job_description',
         'notes',
     ];
+
+    /**
+     * Columns the list loads: everything except the two long texts, which only the
+     * detail view shows.
+     *
+     * @var list<string>
+     */
+    public const LIST_COLUMNS = [
+        'id', 'user_id', 'company', 'job_title', 'location', 'job_url', 'source',
+        'salary_min', 'salary_max', 'status', 'date_applied', 'interview_at',
+        'created_at', 'updated_at',
+    ];
+
+    /**
+     * Columns the list can be ordered by (?ordering=company, or -company for descending).
+     *
+     * @var list<string>
+     */
+    public const SORTABLE = ['created_at', 'updated_at', 'date_applied', 'company', 'job_title'];
 
     /**
      * Same default as the migration, so a model fresh from create() already has it.
@@ -184,6 +204,60 @@ class Application extends Model
             'to_status' => $to,
             'changed_at' => now(),
         ]);
+    }
+
+    /**
+     * Narrow a query by the list filters. Null values mean "not given" and are skipped.
+     *
+     * @param  Builder<Application>  $query
+     * @param  array<string, mixed>  $filters  validated status, source, search, date_from, date_to
+     */
+    public function scopeFilter(Builder $query, array $filters): void
+    {
+        $query
+            ->when($filters['status'] ?? null, fn (Builder $q, string $status) => $q->where('status', $status))
+            ->when($filters['source'] ?? null, fn (Builder $q, string $source) => $q->where('source', $source))
+            ->when($filters['date_from'] ?? null, fn (Builder $q, string $from) => $q->where('date_applied', '>=', $from))
+            ->when($filters['date_to'] ?? null, fn (Builder $q, string $to) => $q->where('date_applied', '<=', $to))
+            ->when($filters['search'] ?? null, fn (Builder $q, string $search) => $q->whereAny(
+                ['company', 'job_title'],
+                'ilike',
+                '%'.self::escapeLike($search).'%',
+            ));
+    }
+
+    /**
+     * Order by a validated ?ordering value ("company", or "-company" for descending).
+     * Null means newest update first. id always breaks ties, so pages never repeat or
+     * skip rows when several share a value.
+     *
+     * @param  Builder<Application>  $query
+     */
+    public function scopeOrderByParam(Builder $query, ?string $ordering): void
+    {
+        $ordering ??= '-updated_at';
+        $direction = str_starts_with($ordering, '-') ? 'desc' : 'asc';
+        $column = ltrim($ordering, '-');
+
+        if ($column === 'date_applied') {
+            // Applications without a date go last either way. Safe to put in raw SQL:
+            // the column name comes from the validated list, never from the client.
+            $query->orderByRaw("date_applied {$direction} nulls last");
+        } else {
+            $query->orderBy($column, $direction);
+        }
+
+        $query->orderBy('id', $direction);
+    }
+
+    /**
+     * Make % and _ (and the escape character \ itself) match literally in LIKE/ILIKE,
+     * where they would otherwise mean "anything" and "any one character". Postgres
+     * uses \ as the escape character, so it is escaped first.
+     */
+    private static function escapeLike(string $value): string
+    {
+        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
     }
 
     /**

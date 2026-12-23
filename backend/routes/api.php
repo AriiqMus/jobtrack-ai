@@ -30,7 +30,6 @@ Route::prefix('v1')->group(function () {
 
         // {application} must be a UUID: anything else is a 404 here, before Postgres sees it.
         Route::apiResource('applications', ApplicationController::class)
-            ->only(['store', 'show', 'update', 'destroy'])
             ->whereUuid('application');
         // The only way to change a status, so every change is recorded in status_history.
         Route::post('/applications/{application}/status', ApplicationStatusController::class)

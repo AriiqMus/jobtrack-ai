@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Applications\ListApplicationsRequest;
 use App\Http\Requests\Applications\StoreApplicationRequest;
 use App\Http\Requests\Applications\UpdateApplicationRequest;
 use App\Http\Resources\ApplicationResource;
 use App\Models\Application;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
 
@@ -18,6 +20,27 @@ use Illuminate\Support\Facades\Gate;
  */
 class ApplicationController extends Controller
 {
+    /**
+     * A page of the caller's applications. Built from the user's own relation, so
+     * other users' rows are never in the query (ADR 0009). List items leave out the
+     * long texts and the history.
+     */
+    public function index(ListApplicationsRequest $request): AnonymousResourceCollection
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $filters = $request->validated();
+
+        $applications = $user->applications()
+            ->select(Application::LIST_COLUMNS)
+            ->filter($filters)
+            ->orderByParam($filters['ordering'] ?? null)
+            ->paginate($filters['per_page'] ?? 20)
+            ->withQueryString(); // keep the filters in the next/previous links
+
+        return ApplicationResource::collection($applications);
+    }
+
     public function store(StoreApplicationRequest $request): JsonResponse
     {
         /** @var User $user */
