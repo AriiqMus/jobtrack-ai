@@ -115,6 +115,12 @@ function DetailView({ id }: { id: string }) {
     [qc, id],
   )
 
+  // Gone (deleted elsewhere, or never existed): a draft for it could never be restored.
+  const notFound = gone || (query.error instanceof ApiError && query.error.status === 404)
+  useEffect(() => {
+    if (notFound && userId) clearDraft(userId, id)
+  }, [notFound, userId, id])
+
   if (gone) return <NotFound />
 
   if (query.isPending) return <DetailSkeleton />

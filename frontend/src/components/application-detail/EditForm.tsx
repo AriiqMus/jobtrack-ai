@@ -51,8 +51,6 @@ export function EditForm({
   focusField,
   onDone,
   onGone,
-  onDirtyChange,
-  onSavingChange,
 }: {
   app: Application
   /** Whose draft this is; without one, no draft is kept. */
@@ -62,8 +60,6 @@ export function EditForm({
   focusField?: AddableField
   onDone: () => void
   onGone: () => void
-  onDirtyChange?: (dirty: boolean) => void
-  onSavingChange?: (saving: boolean) => void
 }) {
   // The baseline is the application as it was when Edit was pressed.
   const [original] = useState(() => toFormValues(app))
@@ -129,8 +125,6 @@ export function EditForm({
   useEffect(() => {
     if (focusField) form.setFocus(focusField)
   }, [focusField, form])
-  useEffect(() => onDirtyChange?.(isDirty), [isDirty, onDirtyChange])
-  useEffect(() => onSavingChange?.(isSubmitting), [isSubmitting, onSavingChange])
 
   async function save(values: ApplicationFormValues) {
     const changes = toChanges(original, values)
@@ -307,8 +301,8 @@ export function EditForm({
 
       <FormAlert message={formError} />
 
-      {/* Sticky above the phone's bottom menu (AppLayout pads 5rem for it), flush on desktop. */}
-      <div className="sticky bottom-20 z-10 flex items-center justify-between gap-3 border-t bg-background py-3 md:bottom-0">
+      {/* Sticky right on top of the phone's bottom menu (h-16), flush with the bottom on desktop. */}
+      <div className="sticky bottom-16 z-10 flex items-center justify-between gap-3 border-t bg-background py-3 md:bottom-0">
         <span className="text-sm text-muted-foreground">{isDirty && '● Unsaved changes'}</span>
         <div className="flex gap-2">
           <Button

@@ -45,7 +45,6 @@ function App() {
           <Route element={<AppLayout />}>
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/applications" element={<ApplicationsPage />} />
-            {/* The detail page arrives with spec B. */}
             <Route path="/applications/:id" element={<ApplicationDetailPage />} />
             <Route path="/resumes" element={<ComingSoonPage title="Resumes" />} />
             <Route path="/matcher" element={<ComingSoonPage title="Job Matcher" />} />

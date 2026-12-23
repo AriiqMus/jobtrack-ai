@@ -34,7 +34,7 @@ const NOTICE = /^You have unsaved changes from \d{1,2}:\d{2} (am|pm)\.$/
  * every PATCH body. failPatch(status) makes PATCH answer that status; endSession() makes the
  * server refuse Ann's token (what a logout in another tab does).
  */
-function renderPage(app: Application) {
+function renderPage(app: Application, { missing = false }: { missing?: boolean } = {}) {
   let stored = { ...app }
   const api = {
     patches: [] as Record<string, unknown>[],
@@ -58,7 +58,14 @@ function renderPage(app: Application) {
     }),
     http.post(apiUrl('/auth/logout'), () => new HttpResponse(null, { status: 204 })),
     applicationsHandler([]),
-    http.get(apiUrl('/applications/:id'), () => HttpResponse.json({ data: stored })),
+    http.get(apiUrl('/applications/:id'), () =>
+      missing
+        ? HttpResponse.json(
+            { error: { code: 'not_found', message: 'Not found.' } },
+            { status: 404 },
+          )
+        : HttpResponse.json({ data: stored }),
+    ),
     http.patch(apiUrl('/applications/:id'), async ({ request }) => {
       const body = (await request.json()) as Record<string, unknown>
       api.patches.push(body)
@@ -358,4 +365,18 @@ it('leaves a half-typed interview time out of the draft', async () => {
 
   expect(await editButton()).toBeInTheDocument()
   expect(page.api.patches).toEqual([{ notes: 'Typed notes' }])
+})
+
+it('deletes the draft of an application that no longer exists', async () => {
+  const app = grab()
+  sessionStorage.setItem(
+    annKey(app),
+    JSON.stringify({ savedAt: new Date().toISOString(), changes: { notes: 'x' } }),
+  )
+  renderPage(app, { missing: true })
+
+  expect(
+    await screen.findByRole('heading', { name: "This application doesn't exist" }),
+  ).toBeInTheDocument()
+  await waitFor(() => expect(draftKeys()).toEqual([]))
 })
