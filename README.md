@@ -74,6 +74,48 @@ curl -s localhost:8000/api/v1/auth/password-reset -H "Content-Type: application/
 
 The reset email shows up in Mailpit.
 
+## Applications
+
+Job applications belong to the logged-in user. Someone else's application answers exactly like one that doesn't exist: `404 not_found` ([ADR 0009](docs/decisions/0009-other-users-records-are-404.md)). Every endpoint needs a token.
+
+| Method | Endpoint (under `/api/v1`) | Does |
+|---|---|---|
+| GET | `/applications` | A page of your applications (parameters below) |
+| POST | `/applications` | Create one; `status` is optional (default `Saved`); 201 |
+| GET | `/applications/{id}` | One application with its status history, newest first |
+| PATCH | `/applications/{id}` | Change any field except `status`; only the fields sent change |
+| DELETE | `/applications/{id}` | Delete it and its history; 204 |
+| POST | `/applications/{id}/status` | Change the status: `{"status": "Interview"}` |
+
+**Status changes only through `POST /applications/{id}/status`.** Every change, including the first one on create, is recorded in the history; sending the current status again changes nothing. `PATCH` with a `status` key (even `null`) is a 422. Statuses: `Saved`, `Applied`, `Interview`, `Offer`, `Rejected`, `Withdrawn`. Sources: `LinkedIn`, `JobStreet`, `Company site`, `Referral`, `Other`.
+
+When an application becomes `Applied` without a `date_applied`, it gets today's date in Malaysian time (`APP_USER_TIMEZONE`, default `Asia/Kuala_Lumpur`). `interview_at` must include a timezone offset (`2027-01-05T10:00:00+08:00`) and is stored and returned in UTC.
+
+List parameters, all optional:
+
+| Parameter | Meaning |
+|---|---|
+| `status`, `source` | One of the values above |
+| `search` | Case-insensitive match in company or job title (up to 100 characters) |
+| `date_from`, `date_to` | `YYYY-MM-DD`, inclusive, on `date_applied`; rows without a date are left out |
+| `ordering` | `company`, `job_title`, `created_at`, `updated_at` or `date_applied`; prefix `-` for descending. Default `-updated_at` |
+| `page`, `per_page` | Page number; 1–100 per page, default 20 |
+
+List items leave out `job_description`, `notes` and the history; fetch one application for those. Invalid parameters are a 422.
+
+Try it (with `$TOKEN` from the Auth example):
+
+```bash
+ID=$(curl -s localhost:8000/api/v1/applications -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"company":"Grab","job_title":"Backend Developer","source":"LinkedIn"}' \
+  | sed -E 's/^\{"data":\{"id":"([^"]+)".*/\1/')
+curl -s localhost:8000/api/v1/applications/$ID/status -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"status":"Applied"}'
+curl -s "localhost:8000/api/v1/applications?status=Applied&ordering=-date_applied" -H "Authorization: Bearer $TOKEN"
+```
+
+`php artisan migrate:fresh --seed` creates `test@example.com` (password `password`) with 25 demo applications. It wipes the database first.
+
 ## Frontend
 
 The React app talks to the API at `VITE_API_URL`, which defaults to `http://localhost:8000/api/v1`. To change it, copy `frontend/.env.example` to `frontend/.env.local`.

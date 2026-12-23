@@ -81,6 +81,13 @@ return [
     'timezone' => 'UTC',
 
     /*
+    | The timezone of JobTrack's users. Only used to work out "today" as a date
+    | (for example date_applied); every stored timestamp stays in UTC.
+    */
+
+    'user_timezone' => env('APP_USER_TIMEZONE', 'Asia/Kuala_Lumpur'),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration
     |--------------------------------------------------------------------------

@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Api\V1\ApplicationController;
+use App\Http\Controllers\Api\V1\ApplicationStatusController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\MeController;
@@ -25,5 +27,13 @@ Route::prefix('v1')->group(function () {
         Route::get('/me', [MeController::class, 'show'])->name('me.show');
         Route::patch('/me', [MeController::class, 'update'])->name('me.update');
         Route::put('/me/password', [MeController::class, 'updatePassword'])->name('me.password');
+
+        // {application} must be a UUID: anything else is a 404 here, before Postgres sees it.
+        Route::apiResource('applications', ApplicationController::class)
+            ->whereUuid('application');
+        // The only way to change a status, so every change is recorded in status_history.
+        Route::post('/applications/{application}/status', ApplicationStatusController::class)
+            ->whereUuid('application')
+            ->name('applications.status');
     });
 });
