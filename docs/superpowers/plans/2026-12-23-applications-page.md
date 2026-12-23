@@ -52,7 +52,7 @@
   - `Enter the job title.`
   - `Job title must be 150 characters or fewer.`
 - **Out of scope** (spec B or later): the full form, edit, timeline, notes, delete, board filters, reordering within a column, toasts, Playwright.
-- **Ask the user before:** pushing the branch, opening the PR, adding any dependency not named here, or switching from `@dnd-kit/core`.
+- **Ask the user before:** pushing the branch, opening the PR, adding any dependency not named here, switching from `@dnd-kit/core`, or running `migrate:fresh`, `db:seed` or anything else that wipes or reseeds their dev database.
 - **Mentor protocol (user requirement):**
   - Execute inline, one task at a time.
   - **Before** each task: its objective, the problem it solves, the files touched, the approach, alternatives and risks.
@@ -352,22 +352,30 @@ it('switches views with the tabs', async () => { /* Table tab href '/application
 
 **Interfaces:**
 - Consumes: `useMoveApplication`, `usePendingMoveIds`, `MoveError`.
-- Produces: `toMove(event: { active: { id: string|number }; over: { id: string|number } | null }, cardsById: Map<string, ApplicationListItem>): { card: ApplicationListItem; to: ApplicationStatus } | null`. It returns `null` when there's no `over`, when `over.id` isn't a status, when the card is unknown, or when the status is the same.
+- Produces:
+  - `toMove(event: { active: { id: string|number }; over: { id: string|number } | null }, cardsById: Map<string, ApplicationListItem>): { card: ApplicationListItem; to: ApplicationStatus } | null`. It returns `null` when there's no `over`, when `over.id` isn't a status, when the card is unknown, or when the status is the same.
+  - `adjacentStatus(from: ApplicationStatus, key: string): ApplicationStatus | null`, in `dragEnd.ts`. `ArrowRight` returns the next status in `STATUSES` order, `ArrowLeft` the previous one. It returns `null` at the ends and for any other key.
+  - `columnCoordinates: KeyboardCoordinateGetter`, in `dragEnd.ts`. On ArrowLeft or ArrowRight it finds the current column (the one under the card, else the card's own status), takes `adjacentStatus`, and returns the centre of that column's rect from `context.droppableRects`. It returns `undefined` (stay put) at the ends and for ArrowUp or ArrowDown, so one press moves exactly one column.
 
 Wiring (D7–D9):
 - **`Board`:**
-  - Wraps the columns in `DndContext` with `useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 5 } }), useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 5 } }), useSensor(KeyboardSensor))`. **No `PointerSensor`.**
+  - Wraps the columns in `DndContext` with `useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 5 } }), useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 5 } }), useSensor(KeyboardSensor, { coordinateGetter: columnCoordinates }))`. **No `PointerSensor`.**
   - `onDragEnd` calls `toMove` → `move`.
   - Announcements use the company name, e.g. `Picked up {company}.` and `Moved {company} to {status}.`
+  - **`DragOverlay`:** while dragging, the board renders a copy of the active card in dnd-kit's `DragOverlay`, so the horizontally scrolling column strip can't clip it. The original card stays in place, faded, as the drop's starting point. The overlay copy isn't interactive: no link and no menu.
 - **`BoardColumn`:** `useDroppable({ id: status })`.
 - **`ApplicationCard`:**
   - `useDraggable({ id, disabled: locked })`, with `attributes` and `listeners` on the card root.
+  - **`role="group"`, not `role="button"`.** Spread `attributes` first, then set `role="group"`, `aria-roledescription="draggable card"` and `aria-label="{company}, {job_title}"`. dnd-kit's default `role="button"` would hide the link and menu button inside the card from screen readers, because a button's content is treated as presentational. `tabIndex` and `aria-describedby` from `attributes` stay, so the card is still focusable and keyboard-draggable.
   - A locked card has `aria-busy="true"`, reduced opacity and a spinner, and its menu trigger is disabled.
   - Clicking the card body navigates to the detail page, but not right after a drag ends.
 - **`MoveToMenu`** (shadcn `DropdownMenu`):
   - The trigger is a button labelled `Actions for {company}`.
   - Items: `Move to {status}` for the five other statuses, then `Open`.
-  - The trigger **and** the company link handle `onKeyDown`, `onMouseDown` and `onTouchStart` with `e.stopPropagation()`. They don't call `preventDefault`, so Radix and the link still work.
+  - **Stopping events from reaching the card.** `DropdownMenuContent` renders in a portal, but React events still bubble through the React tree to the card. So:
+    - the trigger, the menu content and the company link each stop `onClick`, `onKeyDown`, `onMouseDown` and `onTouchStart` with `e.stopPropagation()`;
+    - none of them call `preventDefault`, so Radix, the menu items and the link still work.
+  - This way, clicking "⋯" or a menu item never also triggers the card's click navigation, and Enter in the menu never starts a keyboard drag.
 - **`MoveErrorBanner`:** the destructive `Alert` with `Couldn't move {company} to {status}. {message}` and a dismiss button labelled `Dismiss`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -376,6 +384,17 @@ Wiring (D7–D9):
 // dragEnd.test.ts
 it('maps a drop on another column to a move', () => { /* over 'Offer' → { card, to: 'Offer' } */ })
 it('ignores no target, the same column and unknown targets', () => { /* null ×3 */ })
+it('steps one column left or right and stops at the ends', () => {
+  expect(adjacentStatus('Applied', 'ArrowRight')).toBe('Interview')
+  expect(adjacentStatus('Applied', 'ArrowLeft')).toBe('Saved')
+  expect(adjacentStatus('Saved', 'ArrowLeft')).toBeNull()
+  expect(adjacentStatus('Withdrawn', 'ArrowRight')).toBeNull()
+  expect(adjacentStatus('Applied', 'ArrowDown')).toBeNull()
+})
+it('columnCoordinates returns the next column centre', () => {
+  // fake context.droppableRects: Saved {left:0,width:200}, Applied {left:210,width:200}; card over Saved;
+  // ArrowRight → { x: 310, y: <Applied centre y> }; ArrowLeft → undefined
+})
 ```
 
 ```tsx
@@ -390,6 +409,16 @@ it('opens the menu with Enter and Space without starting a drag', async () => {
   // Escape, then repeat with ' '
 })
 it('follows the company link with Enter', async () => { /* focus link, Enter → '/applications/<id>' */ })
+it('clicking ⋯ opens the menu and does not navigate', async () => { /* click trigger → menu open; location still '/applications' */ })
+it('choosing Move to Interview by mouse moves the card, without navigating or dragging', async () => {
+  // click trigger, click 'Move to Interview' → card in Interview region; location '/applications'; no /Picked up/
+})
+it('choosing Move to Interview with Enter moves the card, without navigating or dragging', async () => {
+  // focus trigger, Enter, ArrowDown to 'Move to Interview', Enter → same three assertions
+})
+it('exposes the card as a group with its link and menu reachable', async () => {
+  // getByRole('group', { name: 'Maybank, Software Engineer' }); within it: getByRole('link', { name: 'Maybank' }) and getByRole('button', { name: 'Actions for Maybank' })
+})
 ```
 
 - [ ] **Step 2: Run them.** They should FAIL.
@@ -397,7 +426,8 @@ it('follows the company link with Enter', async () => { /* focus link, Enter →
 - [ ] **Step 4: Run the full check command.** It should PASS.
 - [ ] **Step 5: Manual check** (`npm run dev` + API with the seeded user):
   - mouse drag between columns;
-  - keyboard drag (Tab to a card, Space, arrow keys, Space);
+  - keyboard drag (Tab to a card, Space, arrow keys, Space): each Left or Right press moves exactly one column;
+  - drag a card from the first column on a narrow window: the dragged copy stays visible and isn't clipped by the scrolling strip;
   - in the browser's touch emulation, a swipe over cards scrolls and doesn't drag, while a long press then drag moves a card.
 - [ ] **Step 6: Commit** `feat(frontend): move cards by drag, keyboard or menu`.
 
@@ -413,7 +443,9 @@ it('follows the company link with Enter', async () => { /* focus link, Enter →
 **Interfaces:**
 - Consumes: `parseTableParams`, `toSearchParams`, `listApplications`, `applicationKeys.table`, `EmptyState`, `LoadError`.
 - Produces:
-  - `useTableParams(): [TableParams, (next: Partial<TableParams>, opts?: { resetPage?: boolean }) => void]`. It reads `useSearchParams` and writes with `setSearchParams(toSearchParams(...), { replace: true })`. `resetPage` defaults to true unless `page` is the thing being changed.
+  - `useTableParams(): [TableParams, (next: Partial<TableParams>) => void]`, which reads `useSearchParams`.
+    - **The setter merges into the params current at the moment it runs.** It uses the functional form `setSearchParams((prev) => toSearchParams({ ...parseTableParams(prev), ...next }), ...)`, so a delayed write (Task 9's search) can't overwrite a change made in the meantime. Setting a key to `undefined` removes it.
+    - **History:** a change whose only key is `page` **pushes** a new entry, so Back returns to the previous page. Any other change (filters, search, sort) **replaces** the current entry and resets `page` to 1.
   - `useApplicationsTable(params: TableParams)`: `useQuery` with `per_page: 20` and `placeholderData: keepPreviousData`.
   - `StatusBadge({ status })`: shared with spec B later.
 
@@ -422,7 +454,7 @@ Behaviour (D11, D13, D14):
 - `SortHeader` sorts by `company`, `job_title`, `date_applied` and `updated_at`.
   - A new column sorts ascending; clicking the same column flips the direction.
   - The header gets `aria-sort` set to `ascending` or `descending`.
-- A row click navigates to the detail page.
+- A row click navigates to the detail page, **except when the click came from inside a link** (`(e.target as Element).closest('a')`). Then the link handles it alone, so Ctrl-click or a middle click only opens a new tab and the current tab stays put.
 - Pager: `Showing {from}–{to} of {total}`, with Previous and Next disabled at the ends.
 - `data` empty with `page > 1` → `No applications on this page` + a `Go to page 1` button.
 - Total 0 with no filters → `EmptyState kind="none"`. With filters → `kind="no-matches"`.
@@ -442,7 +474,16 @@ it('sorts by company and flips on a second click', async () => {
 it('pages with Next and Previous', async () => { /* 42 apps: 'Showing 1–20 of 42' → Next → page=2, 'Showing 21–40 of 42'; Previous disabled on page 1 */ })
 it('sends no invalid values from a hand-edited URL', async () => { /* route '/applications?view=table&status=Nope&page=-3' → request has no status, page=1 */ })
 it('offers page 1 past the last page', async () => { /* route page=9 → 'No applications on this page' → Go to page 1 → page=1 */ })
-it('links rows to the detail page', async () => { /* click company link → '/applications/<id>' */ })
+it('links rows to the detail page', async () => { /* click company link → '/applications/<id>'; click a non-link cell → same */ })
+it('a Ctrl-click on the company link leaves this tab where it is', async () => {
+  // user.keyboard('{Control>}'); click company link; '{/Control}' → location still '/applications?view=table'
+})
+it('Back after Next returns to page 1', async () => {
+  // render with a test-only button that calls navigate(-1); Next → page=2; Back → URL has no page, 'Showing 1–20 of 42'
+})
+it('sorting replaces the history entry', async () => {
+  // Next (pushes page=2); sort by Company (replaces that entry, page reset); Back → '/applications?view=table' with no ordering
+})
 it('shows dates without a timezone shift and — for empty values', async () => { /* '12 Dec 2026'; '—' for null source */ })
 ```
 
@@ -503,7 +544,11 @@ it("cancels an in-flight board fetch so it can't remove the new card", async () 
 - Produces: `TableFilters()`.
   - **Search:** an input with `maxLength={SEARCH_MAX}` and local state, written to the URL 300 ms after the last keystroke.
   - **Status and Source:** selects whose first option is `All`, which removes the param.
-  - **Dates:** `<input type="date">` fields labelled `From` and `To`. When the URL's raw `date_to` is before its raw `date_from`, show `End date can't be before start date.` under To. The parser already keeps it out of the request.
+  - **Dates:** `<input type="date">` fields labelled `From` and `To`.
+    - Each keeps **local state** while you type and writes to the URL **on blur**, or on Enter. Typing a year digit by digit makes the value briefly invalid, and writing that to the URL would clear the field mid-typing.
+    - Local state re-syncs from the URL when the URL changes from outside (Clear filters, Back).
+    - When the URL's raw `date_to` is before its raw `date_from`, show `End date can't be before start date.` under To. The parser already keeps it out of the request.
+  - **Search timing:** the pending 300 ms write is a timer held in a ref. Because the Task 7 setter merges into the current params, changing another filter while a search is pending keeps both. **`Clear filters` cancels the pending timer** before resetting, so a late search write can't bring the search back.
   - **`Clear filters`:** shown only when any filter is set; it resets to `view=table`.
   - Every change resets `page`.
 
@@ -517,6 +562,15 @@ it('limits search to 100 characters', async () => { /* input maxLength 100; rout
 it('filters by status, source and dates', async () => { /* each sends its param */ })
 it('flags an end date before the start date and does not send it', async () => { /* message shown; no date_to in request */ })
 it('clears every filter', async () => { /* Clear filters → URL '/applications?view=table' */ })
+it('keeps a search typed just before another filter changes', async () => {
+  // type 'grab', then at once choose Status 'Offer' → after 400 ms the URL and the last request have both search=grab and status=Offer
+})
+it('Clear filters cancels a pending search', async () => {
+  // with status=Offer set, type 'grab', then at once Clear filters → after 400 ms URL is '/applications?view=table' and the input is empty
+})
+it('writes a date on blur, not while typing', async () => {
+  // type '2026-11-01' into From → no request with date_from yet; tab away → request has date_from=2026-11-01
+})
 it('shows No matches when filters find nothing', async () => { /* total 0 with search → 'No matches' + Clear filters */ })
 ```
 
@@ -534,7 +588,9 @@ it('shows No matches when filters find nothing', async () => { /* total 0 with s
 
 - [ ] **Step 1: Write the README paragraph.**
 - [ ] **Step 2: Run the full check command,** plus `npm audit --audit-level=high`. Both should PASS.
-- [ ] **Step 3: Manual walk-through, native** (`php artisan migrate:fresh --seed`, `php artisan serve`, `npm run dev`), logged in as `test@example.com`:
+- [ ] **Step 3: Manual walk-through, native** (`php artisan serve`, `npm run dev`), logged in as `test@example.com`, on the existing dev database.
+  - **Ask the user before running `php artisan migrate:fresh --seed`** or any other command that wipes or reseeds the database: it deletes their dev data. If the demo user has no applications and they decline, use quick-add to make a few.
+  - Also check in Chrome that typing a year into a date filter never clears the field.
   1. The board shows all seeded applications in the right columns.
   2. Drag a Saved card to Applied. After a refresh it's still in Applied, now with today's date.
   3. Use "Move to…" and the keyboard drag.
