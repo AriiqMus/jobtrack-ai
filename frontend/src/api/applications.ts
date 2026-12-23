@@ -4,6 +4,7 @@ import type { Ordering } from '@/lib/applicationFilters'
 import { apiFetch } from './client'
 import type {
   Application,
+  ApplicationChanges,
   ApplicationListItem,
   ApplicationSource,
   ApplicationStatus,
@@ -43,6 +44,29 @@ export async function createApplication(input: CreateApplicationInput): Promise<
     body: input,
   })
   return data
+}
+
+/** GET /applications/{id}: one application with its status history, newest first. */
+export async function getApplication(id: string): Promise<Application> {
+  const { data } = await apiFetch<{ data: Application }>(`/applications/${id}`)
+  return data
+}
+
+/** PATCH /applications/{id} with exactly the given keys. Answers with the full application. */
+export async function updateApplication(
+  id: string,
+  changes: ApplicationChanges,
+): Promise<Application> {
+  const { data } = await apiFetch<{ data: Application }>(`/applications/${id}`, {
+    method: 'PATCH',
+    body: changes,
+  })
+  return data
+}
+
+/** DELETE /applications/{id}. The server answers 204 and deletes the history with it. */
+export async function deleteApplication(id: string): Promise<void> {
+  await apiFetch<void>(`/applications/${id}`, { method: 'DELETE' })
 }
 
 /** POST /applications/{id}/status. The server writes the history and may fill date_applied. */

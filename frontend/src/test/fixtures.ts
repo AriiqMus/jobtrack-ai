@@ -1,6 +1,7 @@
-// Shared test data: two users and a fake GET /me; applications and a fake paged GET /applications.
+// Shared test data: two users and a fake GET /me; applications, a fake paged GET /applications
+// and a fake GET /applications/:id.
 import { http, HttpResponse } from 'msw'
-import type { ApplicationListItem, Paginated, User } from '@/api/types'
+import type { Application, ApplicationListItem, Paginated, User } from '@/api/types'
 import { apiUrl } from './server'
 
 export const ann: User = {
@@ -66,6 +67,36 @@ export function makeApplication(overrides: Partial<ApplicationListItem> = {}): A
     updated_at: '2026-12-01T02:00:00+00:00',
     ...overrides,
   }
+}
+
+/**
+ * One full application, as GET /applications/:id returns it: a list item plus notes, job
+ * description and a one-entry history (created as Saved). Overrides win, history included.
+ */
+export function makeDetail(overrides: Partial<Application> = {}): Application {
+  const { status_history, ...rest } = overrides
+  const item = makeApplication(rest)
+  return {
+    ...item,
+    notes: null,
+    job_description: null,
+    status_history: status_history ?? [
+      { id: nextId++, from_status: null, to_status: 'Saved', changed_at: item.created_at },
+    ],
+    ...rest,
+  }
+}
+
+/**
+ * GET /applications/:id as the API answers it: { data: app } for the app's own id, or the 404
+ * error body for any other id, or always when given 404.
+ */
+export function detailHandler(app: Application | 404) {
+  return http.get(apiUrl('/applications/:id'), ({ params }) =>
+    app !== 404 && params.id === app.id
+      ? HttpResponse.json({ data: app })
+      : HttpResponse.json({ error: { code: 'not_found', message: 'Not found.' } }, { status: 404 }),
+  )
 }
 
 /**

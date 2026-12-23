@@ -23,7 +23,7 @@ import {
   useSensors,
 } from '@dnd-kit/core'
 import { useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import type { ApplicationListItem, ApplicationStatus } from '@/api/types'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -31,6 +31,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useBoardApplications } from '@/hooks/useBoardApplications'
 import { useMoveApplication, usePendingMoveIds } from '@/hooks/useMoveApplication'
 import { STATUSES } from '@/lib/applicationStatus'
+import { fromHere } from '@/lib/backTarget'
 import { ApplicationCardPreview } from './ApplicationCard'
 import { BoardColumn } from './BoardColumn'
 import { boardCollision, columnCoordinates, toMove } from './dragEnd'
@@ -46,6 +47,7 @@ export function Board({ onAdd }: { onAdd: (status: ApplicationStatus) => void })
   const { move, error: moveError, dismissError } = useMoveApplication()
   const pendingIds = usePendingMoveIds()
   const navigate = useNavigate()
+  const location = useLocation()
   const [activeId, setActiveId] = useState<UniqueIdentifier | null>(null)
   const lastDropAt = useRef(0)
 
@@ -65,7 +67,7 @@ export function Board({ onAdd }: { onAdd: (status: ApplicationStatus) => void })
 
   const open = (card: ApplicationListItem) => {
     if (Date.now() - lastDropAt.current < CLICK_AFTER_DROP_MS) return
-    void navigate(`/applications/${card.id}`)
+    void navigate(`/applications/${card.id}`, { state: fromHere(location) })
   }
 
   const onDragStart = ({ active }: DragStartEvent) => setActiveId(active.id)

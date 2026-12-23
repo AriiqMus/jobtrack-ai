@@ -4,7 +4,7 @@
  * matches", "no applications on this page", or the table with its pager.
  */
 import type { MouseEvent } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import type { ApplicationListItem } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -19,6 +19,7 @@ import {
 import { hasFilters, useApplicationsTable, useTableParams } from '@/hooks/useApplicationsTable'
 import { useSearchDraft } from '@/hooks/useSearchDraft'
 import type { TableParams } from '@/lib/applicationFilters'
+import { fromHere } from '@/lib/backTarget'
 import { formatDate, formatDateOnly } from '@/lib/dates'
 import { cn } from '@/lib/utils'
 import { EmptyState } from './EmptyState'
@@ -69,12 +70,13 @@ function TableBodyFor({
 }) {
   const { data, error, isPending, isPlaceholderData, refetch } = useApplicationsTable(params)
   const navigate = useNavigate()
+  const location = useLocation()
 
   // A click on the company link is the link's alone: Ctrl-click and middle-click then only
   // open a new tab, and this tab stays where it is.
   const openRow = (event: MouseEvent, card: ApplicationListItem) => {
     if ((event.target as Element).closest('a')) return
-    void navigate(`/applications/${card.id}`)
+    void navigate(`/applications/${card.id}`, { state: fromHere(location) })
   }
 
   if (isPending) return <TableSkeleton />
@@ -143,7 +145,11 @@ function TableBodyFor({
                 onClick={(event) => openRow(event, card)}
               >
                 <TableCell className="font-medium">
-                  <Link to={`/applications/${card.id}`} className="hover:underline">
+                  <Link
+                    to={`/applications/${card.id}`}
+                    state={fromHere(location)}
+                    className="hover:underline"
+                  >
                     {card.company}
                   </Link>
                 </TableCell>

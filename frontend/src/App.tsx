@@ -1,6 +1,7 @@
 /**
- * The route table (spec §10). Providers (router, query cache) live in main.tsx, so tests can
- * render <App/> inside their own.
+ * The route table (spec §10). Providers (the data router and the query cache) live in main.tsx,
+ * so tests can render <App/> inside their own. These <Routes> are descendant routes of the
+ * router's single catch-all route: they match exactly as they did under <BrowserRouter>.
  *
  *   /                 → /dashboard or /login, depending on whether a token is stored
  *   /login, /register → only for guests (GuestOnly)
@@ -16,6 +17,7 @@ import { GuestOnly } from '@/components/auth/GuestOnly'
 import { RequireAuth } from '@/components/auth/RequireAuth'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { AuthLayout } from '@/components/layout/AuthLayout'
+import { ApplicationDetailPage } from '@/pages/ApplicationDetailPage'
 import { ApplicationsPage } from '@/pages/ApplicationsPage'
 import { ComingSoonPage } from '@/pages/ComingSoonPage'
 import { DashboardPage } from '@/pages/DashboardPage'
@@ -43,11 +45,7 @@ function App() {
           <Route element={<AppLayout />}>
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/applications" element={<ApplicationsPage />} />
-            {/* The detail page arrives with spec B. */}
-            <Route
-              path="/applications/:id"
-              element={<ComingSoonPage title="Application details" />}
-            />
+            <Route path="/applications/:id" element={<ApplicationDetailPage />} />
             <Route path="/resumes" element={<ComingSoonPage title="Resumes" />} />
             <Route path="/matcher" element={<ComingSoonPage title="Job Matcher" />} />
             <Route path="/reminders" element={<ComingSoonPage title="Reminders" />} />

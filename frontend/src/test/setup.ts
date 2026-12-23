@@ -36,5 +36,6 @@ afterEach(() => {
   server.resetHandlers() // drop the handlers this test added
   clearToken() // also resets the in-memory session-end reason
   localStorage.clear() // no token or other state carries over to the next test
+  sessionStorage.clear() // nor an edit draft
 })
 afterAll(() => server.close())

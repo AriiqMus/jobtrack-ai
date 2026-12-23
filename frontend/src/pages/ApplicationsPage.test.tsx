@@ -5,7 +5,15 @@ import { setToken } from '@/api/token'
 import type { ApplicationListItem } from '@/api/types'
 import App from '@/App'
 import type { ApplicationStatus } from '@/api/types'
-import { ann, applicationsHandler, deferred, makeApplication, meHandler } from '@/test/fixtures'
+import {
+  ann,
+  applicationsHandler,
+  deferred,
+  detailHandler,
+  makeApplication,
+  makeDetail,
+  meHandler,
+} from '@/test/fixtures'
 import { renderWithProviders } from '@/test/renderWithProviders'
 import { apiUrl, server } from '@/test/server'
 
@@ -130,11 +138,14 @@ describe('board', () => {
   it('links the company name to the detail page', async () => {
     const grab = makeApplication({ company: 'Grab' })
     const { user } = renderPage([grab])
+    server.use(detailHandler(makeDetail({ ...grab })))
 
     await user.click(await screen.findByRole('link', { name: 'Grab' }))
 
     expect(location()).toBe(`/applications/${grab.id}`)
-    expect(await screen.findByRole('heading', { name: 'Application details' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Grab, Software Engineer' }),
+    ).toBeInTheDocument()
   })
 
   it('renders company text literally', async () => {
