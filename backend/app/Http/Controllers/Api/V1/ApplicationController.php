@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Applications\StoreApplicationRequest;
+use App\Http\Requests\Applications\UpdateApplicationRequest;
 use App\Http\Resources\ApplicationResource;
 use App\Models\Application;
 use App\Models\User;
@@ -32,6 +33,14 @@ class ApplicationController extends Controller
     public function show(Application $application): ApplicationResource
     {
         Gate::authorize('view', $application); // someone else's: 404 (ADR 0009)
+
+        return new ApplicationResource($application->load('statusHistory'));
+    }
+
+    /** Ownership was already checked by UpdateApplicationRequest::authorize(). */
+    public function update(UpdateApplicationRequest $request, Application $application): ApplicationResource
+    {
+        $application->update($request->validated());
 
         return new ApplicationResource($application->load('statusHistory'));
     }

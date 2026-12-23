@@ -29,7 +29,7 @@ Route::prefix('v1')->group(function () {
 
         // {application} must be a UUID: anything else is a 404 here, before Postgres sees it.
         Route::apiResource('applications', ApplicationController::class)
-            ->only(['store', 'show', 'destroy'])
+            ->only(['store', 'show', 'update', 'destroy'])
             ->whereUuid('application');
     });
 });
