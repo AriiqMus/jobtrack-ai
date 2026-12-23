@@ -1,6 +1,6 @@
 # Feature 6: Application detail page — design
 
-Date: 2026-12-23 · Status: Draft, for review · Spec reference: *JobTrack AI — Project Documentation*, M2, FR-05, FR-08, US-04, §10, Week 4 (part B). Follows spec A, `2026-12-23-applications-page-design.md`.
+Date: 2026-12-23 · Status: Approved (router option A), with review changes · Spec reference: *JobTrack AI — Project Documentation*, M2, FR-04, FR-05, FR-06, FR-09, US-04, §10, Week 4 (part B). Search and filters (FR-08) belong to spec A. Follows spec A, `2026-12-23-applications-page-design.md`.
 
 ## Objective and the problem it solves
 
@@ -9,7 +9,7 @@ Clicking any application on the board or in the table opens `/applications/:id`,
 **Done means:** against the real API, with the seeded demo user:
 - opening an application shows its details in the agreed order, with its status history and the time spent in each stage;
 - Edit changes any field except status, and only the changed fields are sent;
-- leaving with unsaved changes always asks first: Cancel, an in-app link, Back, or closing the tab;
+- leaving with unsaved changes always asks first: Cancel, an in-app link, Back, Log out, or closing the tab;
 - the status menu works even when the page was opened directly;
 - delete asks for confirmation and returns you to where you came from;
 - quick-add's "Add and fill in details" lands in the edit form.
@@ -71,7 +71,7 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
    - `updateApplication(id, changes: ApplicationChanges): Promise<Application>`, a `PATCH` sending only the given keys.
    - `deleteApplication(id): Promise<void>`, a `DELETE` returning 204.
    - The status change already returns the full application with its history (`changeStatus`).
-4. **Queries and mutations.** The detail query uses the key `['applications','detail', id]`, already reserved in `queryKeys.ts`, with `refetchOnWindowFocus: false`. Mutation keys extend `['boardChange']`, so the board's refresh rule counts them:
+4. **Queries and mutations.** The detail query uses the key `['applications','detail', id]`, already reserved in `queryKeys.ts`, with `refetchOnWindowFocus: false` and a **`staleTime` of 5 minutes**. Every change made in this app writes or removes that cache entry itself, so the only staleness left is an edit made in another tab. The `staleTime` is also what lets "Add and fill in details" open the page from the cached response with **no GET**: with the default `staleTime` of 0, mounting the page would refetch at once. Mutation keys extend `['boardChange']`, so the board's refresh rule counts them:
 
    | Mutation | Key |
    |---|---|
@@ -81,7 +81,7 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
 
 5. **Status change from this page** (user point 8):
    - It uses `useMoveApplication().move`.
-   - Its `onSuccess` also writes the response into the detail cache, so the history updates from the server's answer (`setQueryData(detail(id), app)`).
+   - Its `onSuccess` writes the response into the detail cache (`setQueryData(detail(id), app)`), so the history updates from the server's answer. This **replaces** the move's current `invalidateQueries(detail(id))`: the response already holds the full application with its history, so a refetch would only repeat it. This applies to moves from the board too.
    - It still updates the board card when the board is cached; the `boardCache` helpers already do nothing when it isn't. That's why it works on a page opened directly.
    - The badge here isn't optimistic: the menu shows "Saving…" and is disabled until the server answers. **Edit** is disabled too until then, so the form never starts from a status that's about to change. A failure shows the existing move banner on this page.
    - A 404 removes the card from the board and the detail query, so the page shows "doesn't exist".
@@ -90,12 +90,11 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
    - Nothing changed: Save just leaves edit mode, with no request.
    - On success: write the response into the detail cache, `replaceCard` on the board (as a list item), invalidate `['applications','table']`, then `refreshBoardIfIdle` in `onSettled`.
    - A 422 goes through `applyApiErrors`: field errors under their fields, anything else as a form alert. A 404 shows the "doesn't exist" state.
-7. **Delete** (user point 9). After the server confirms:
-   - cancel and remove the detail query (`removeQueries`), so it's never refetched;
-   - `removeCard` on the board;
-   - invalidate the table;
-   - `refreshBoardIfIdle`;
-   - navigate to the Back target with `replace: true`, so Back can't return to a deleted page.
+7. **Delete** (user point 9). After the server confirms, in this order:
+   1. **Disable the detail query at once**: the page sets a `deleted` flag that turns the query's `enabled` off, and cancels any fetch in flight. Nothing can refetch the deleted application while the page is still on screen.
+   2. `removeCard` on the board, invalidate the table, and `refreshBoardIfIdle`.
+   3. **Navigate** to the Back target with `replace: true`, so Back can't return to a deleted page.
+   4. **Remove the cached detail** (`removeQueries(detail(id))`) **after the page has closed**, from the page's unmount cleanup when `deleted` is set. Removing it while the page is still mounted would make the page show its loading or "doesn't exist" state for a moment.
 
    A 404 on delete counts as success: the application is gone either way.
 
@@ -117,7 +116,7 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
      - every other empty field is hidden, and a Details box with nothing in it is hidden too.
    - **The job link** opens in a new tab (`rel="noopener noreferrer"`). It's only a link when it starts with `http://` or `https://`; otherwise it's plain text.
    - **All text is rendered by React, never as HTML.**
-9. **Status history** (US-04, user point 3). One row per entry, newest first: the status, the date it was entered, and the time spent there.
+9. **Status history** (US-04, user point 3). One row per entry, newest first: the status, the date the change was **recorded** in JobTrack, and the time spent there. The box says so: a caption reads "Dates are when each change was recorded.", and each row's date reads "recorded 12 Dec 2026". This keeps it honest when a change was recorded late (see Risks).
    - **The time spent** in an entry is the gap to the next (newer) entry. The current status measures to now, and reads "so far".
    - **Wording:** "under a day", "1 day", "{n} days". Gaps of 60 days or more read in weeks, e.g. "9 weeks".
    - **The first entry** has no "from" status (created). It's shown the same way.
@@ -142,6 +141,7 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
     | Notes | max 10,000 |
     | Job description | max 20,000 |
 
+    - **Half-typed dates** (user point 1): a date or `datetime-local` input whose `validity.badInput` is true (the browser couldn't read what was typed; its `value` is then `''`) shows **"Enter a complete date"** (date applied) or **"Enter a complete date and time"** (interview), and blocks Save. The check reads the input element's `validity` at validation time, because the form's value alone can't tell half-typed from empty. **Only a truly empty field** (no `badInput`) counts as cleared and sends `null`.
     - **Salary range:** maximum below minimum shows "The maximum salary must be at least the minimum salary." under the maximum, the server's own wording.
     - **Status isn't in the form.** The status menu is disabled while editing (user point 6), with a line: "Status isn't edited here. Use the status menu after saving." The "⋯" menu (Delete) is disabled while editing too: delete is a view-mode action.
 12. **Interview time** (user point 7):
@@ -152,12 +152,14 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
 13. **Buttons:** a sticky bar with "● Unsaved changes" (when dirty), **Cancel** and **Save**. While saving, Save reads "Saving…" and is disabled, and the guard below doesn't block the navigation that follows a successful save.
 14. **Entering edit mode:**
     - **Edit**, a "+ Add …" prompt (which focuses its field), or arriving from "Add and fill in details".
-    - Edit mode is page state, not part of the URL. The "open in edit mode" flag travels in `location.state` and is used once, then cleared with a `replace` navigation, so a refresh shows the view.
+    - Edit mode is page state, not part of the URL. The "open in edit mode" flag travels in `location.state` and is used once, then cleared with a `replace` navigation to the same URL whose state **keeps `from`** (`{ from }` with only `edit` dropped), so a refresh shows the view and Back still knows where to go.
 15. **Unsaved-changes guard** (user point 5). It's active while the form is dirty and not saving.
     - **Cancel:** asks "Discard your changes?" with **Keep editing** / **Discard**.
     - **In-app links, the sidebar, the Back link and browser Back:** `useBlocker` shows the same dialog. Discard lets the navigation through (`blocker.proceed`); Keep editing stays (`blocker.reset`).
+    - **Log out** (sidebar and mobile menu): asks with the same dialog first; Discard then logs out. Logging out isn't a navigation (it clears the token, and `RequireAuth` removes the page), so `useBlocker` can't see it. The guard publishes "a form is dirty" to a small store (`src/lib/unsavedChanges.ts`, read with `useSyncExternalStore`), and `LogoutButton` checks that store before logging out.
     - **Closing or reloading the tab:** a `beforeunload` handler, so the browser shows its own prompt (its text can't be customised).
     - **Clean form:** no prompt anywhere.
+15b. **The session ending while editing** (user point 2, **open: awaiting the user's decision**). Today a 401 on any authenticated request (Save, or a background `/me` check) clears the token (reason `expired`) and empties the query cache (`api/client.ts`, `AuthEvents`). `RequireAuth` then stops rendering its pages and redirects to `/login` in the same render. So the edit page unmounts, the guard can't ask, and the typed text is lost; after logging in, the person returns to the page in view mode. A logout in another tab does the same. How to keep the text is decided before building.
 
 ### Back and quick-add
 
@@ -179,13 +181,15 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
     - `src/components/application-detail/`, for the header, the sections, the history, the edit form, the discard dialog and the delete dialog;
     - `src/hooks/useApplication.ts`, `useUpdateApplication.ts`, `useDeleteApplication.ts` and `useUnsavedChangesGuard.ts`;
     - `src/lib/applicationForm.ts`, with the zod schema, `toFormValues`, `toChanges`, and the interview-time conversions;
-    - `src/lib/stageDurations.ts`.
+    - `src/lib/stageDurations.ts`;
+    - `src/lib/unsavedChanges.ts`, the dirty-form store `LogoutButton` reads.
 19. **Changed files:**
     - `App.tsx`, routing `/applications/:id` to `ApplicationDetailPage`;
     - `main.tsx` and `renderWithProviders.tsx`, for the router move;
     - `QuickAddDialog.tsx` and `useCreateApplication.ts`;
     - the board card, the table and the card menu, to pass `state.from`;
-    - `useMoveApplication.ts`, for the detail cache write and 404 removal;
+    - `useMoveApplication.ts`, to write the detail cache instead of invalidating it, and for 404 removal;
+    - `LogoutButton.tsx`, to ask when a form is dirty;
     - the README.
 20. **shadcn components** added as generated files: `textarea` and `alert-dialog`, built on the existing `radix-ui` package. **No new npm dependency.**
 
@@ -202,6 +206,7 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
   - text like `<b>x</b>` renders literally;
   - the interview time is shown in the browser's timezone (with `vi.stubEnv('TZ', …)`).
 - **History:**
+  - dates are labelled as recorded;
   - `stageDurations` gives the right gaps and "so far" for the current stage, plus "under a day", "1 day", days and weeks (pure tests);
   - the page shows them newest first.
 - **States:**
@@ -210,7 +215,7 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
   - a 500 shows LoadError, and Retry works.
 - **Status menu:**
   - works with no board cached;
-  - the history updates from the server's response;
+  - the history updates from the server's response, with no GET of the detail afterwards (the response is written, not invalidated), also for a move from the board;
   - disabled while saving and in edit mode, and Edit is disabled while a status change saves;
   - a failure shows the banner and keeps the old status;
   - a 404 shows "doesn't exist";
@@ -221,6 +226,7 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
   - no request when nothing changed;
   - the interview time is sent with the browser's offset (TZ stubbed to Asia/Kuala_Lumpur and to a DST zone);
   - the salary range error;
+  - a half-typed date or interview time (`validity.badInput` stubbed on the input, as jsdom never sets it) shows "Enter a complete date" / "Enter a complete date and time", and sends nothing; a truly emptied one sends `null`;
   - a 422 field error shows under its field;
   - "Saving…" is disabled while saving;
   - after save, the view shows the new values, the cached board card updates, the table is invalidated, and the board refreshes once under the refresh rule.
@@ -228,6 +234,7 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
   - Cancel when dirty asks (Keep editing keeps the text; Discard leaves edit mode);
   - Cancel when clean doesn't ask;
   - an in-app link and Back (a test Back button) are blocked when dirty and go through after Discard;
+  - Log out asks when dirty (Keep editing stays logged in, with no logout request; Discard logs out), and doesn't ask when clean;
   - `beforeunload` is prevented only when dirty;
   - no prompt after a successful save.
 - **Delete:**
@@ -236,7 +243,8 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
   - after confirming: navigates to the Back target with `replace`;
   - the card leaves the cached board;
   - the table is invalidated;
-  - no detail refetch (no GET after the DELETE);
+  - the detail query is disabled as soon as the delete succeeds: no GET after the DELETE, and no loading or "doesn't exist" flash before leaving;
+  - the cached detail is removed once the page has closed;
   - a 404 counts as success.
 - **Back:**
   - from the table with filters, it returns to that exact URL;
@@ -255,6 +263,7 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
 - **The router move touches every page's mounting.** That's why it lands alone, proven by the unchanged suite. Risk: `useBlocker` inside descendant routes behaves differently from route-object routes. The new blocker tests cover in-app links and Back.
 - **`beforeunload` prompts can't be tested in jsdom beyond "default prevented"**, and browsers ignore custom text. The manual walk-through checks closing the tab in Chrome.
 - **Timezone conversion** relies on `Intl` and `Date`. Tests stub `TZ` for a fixed-offset zone and a DST zone.
+- **A backdated `date_applied` doesn't change the history.** Setting "date applied" to last month in the form leaves the Applied entry at the day the move was recorded, so "time in Saved" can disagree with the date shown in Details. The history is labelled as recorded dates for this reason, and changing it would need a backend change (out of scope).
 - **Concurrent edits elsewhere** (another tab) aren't detected. Sending only changed fields limits the damage. Last write wins.
 - **Schedule:** Week 4 ends 27 Dec; Week 5's MVP milestone needs this page.
 
