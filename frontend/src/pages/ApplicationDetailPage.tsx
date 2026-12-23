@@ -6,7 +6,7 @@
  * starts a fresh view, so nothing of the first (expanded text, and later edit mode or a draft
  * notice) carries over.
  */
-import { Link, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 import { ApiError } from '@/api/errors'
 import { DetailHeader } from '@/components/application-detail/DetailHeader'
 import { DetailSections } from '@/components/application-detail/DetailSections'
@@ -14,6 +14,7 @@ import { StatusHistory } from '@/components/application-detail/StatusHistory'
 import { LoadError } from '@/components/applications/LoadError'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useApplication } from '@/hooks/useApplication'
+import { backTarget } from '@/lib/backTarget'
 
 export function ApplicationDetailPage() {
   const { id = '' } = useParams()
@@ -22,6 +23,7 @@ export function ApplicationDetailPage() {
 
 function DetailView({ id }: { id: string }) {
   const query = useApplication(id)
+  const location = useLocation()
 
   if (query.isPending) return <DetailSkeleton />
 
@@ -42,11 +44,7 @@ function DetailView({ id }: { id: string }) {
   const app = query.data
   return (
     <main className="space-y-6 p-4 md:p-8">
-      <DetailHeader
-        app={app}
-        back={{ to: '/applications', label: '← Back to board' }}
-        actions={null}
-      />
+      <DetailHeader app={app} back={backTarget(location.state)} actions={null} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
         <div className="min-w-0 space-y-4">
           <DetailSections app={app} onAdd={() => {}} />

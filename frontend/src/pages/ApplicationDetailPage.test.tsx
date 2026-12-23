@@ -5,7 +5,15 @@ import { applicationKeys } from '@/api/queryKeys'
 import { setToken } from '@/api/token'
 import type { Application } from '@/api/types'
 import App from '@/App'
-import { ann, deferred, detailHandler, makeDetail, meHandler } from '@/test/fixtures'
+import {
+  ann,
+  applicationsHandler,
+  deferred,
+  detailHandler,
+  makeApplication,
+  makeDetail,
+  meHandler,
+} from '@/test/fixtures'
 import { renderWithProviders } from '@/test/renderWithProviders'
 import { apiUrl, server } from '@/test/server'
 
@@ -275,4 +283,55 @@ it('starts fresh when the id changes', async () => {
   await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Shopee'))
   expect(screen.queryByText(/AirAsia/)).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Show more' })).toBeInTheDocument() // folded again
+})
+
+describe('Back', () => {
+  /** Logged in as Ann with one application listed, at `route`. */
+  function renderList(route: string) {
+    const app = fullDetail({ company: 'Grab' })
+    setToken('t-ann')
+    server.use(
+      meHandler({ 't-ann': ann }),
+      applicationsHandler([makeApplication({ ...app })]),
+      detailHandler(app),
+    )
+    return renderWithProviders(<App />, { route })
+  }
+
+  it('Back returns to the filtered table a row was opened from', async () => {
+    const { user } = renderList('/applications?view=table&status=Interview&search=gr')
+    await screen.findByRole('link', { name: 'Grab' })
+    const tableUrl = location()
+
+    await user.click(screen.getByText('Data Analyst')) // the row, not the link
+
+    await user.click(await screen.findByRole('link', { name: '← Back to table' }))
+    expect(location()).toBe(tableUrl)
+    expect(tableUrl).toContain('status=Interview')
+  })
+
+  it('Back returns to the filtered table from the company link', async () => {
+    const { user } = renderList('/applications?view=table&search=gr')
+    await user.click(await screen.findByRole('link', { name: 'Grab' }))
+
+    await user.click(await screen.findByRole('link', { name: '← Back to table' }))
+    expect(location()).toBe('/applications?view=table&search=gr')
+  })
+
+  it('Back returns to the board a card was opened from', async () => {
+    const { user } = renderList('/applications')
+    await user.click(await screen.findByRole('link', { name: 'Grab' }))
+
+    await user.click(await screen.findByRole('link', { name: '← Back to board' }))
+    expect(location()).toBe('/applications')
+  })
+
+  it('Back goes to the board when the page was opened directly', async () => {
+    const app = fullDetail()
+    const { user } = renderDetail(app)
+    server.use(applicationsHandler([]))
+
+    await user.click(await screen.findByRole('link', { name: '← Back to board' }))
+    expect(location()).toBe('/applications')
+  })
 })

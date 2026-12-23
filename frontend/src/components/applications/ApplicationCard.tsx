@@ -1,7 +1,8 @@
 import { useDraggable } from '@dnd-kit/core'
 import { Loader2 } from 'lucide-react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import type { ApplicationListItem, ApplicationStatus } from '@/api/types'
+import { fromHere } from '@/lib/backTarget'
 import { formatDateOnly } from '@/lib/dates'
 import { cn } from '@/lib/utils'
 import { MoveToMenu } from './MoveToMenu'
@@ -43,6 +44,7 @@ export function ApplicationCard({
     setActivatorNodeRef(node)
   }
   const detail = detailOf(card)
+  const location = useLocation()
 
   return (
     <article
@@ -61,6 +63,7 @@ export function ApplicationCard({
       <div className="flex items-start gap-1">
         <Link
           to={`/applications/${card.id}`}
+          state={fromHere(location)}
           className="min-w-0 flex-1 font-medium break-words hover:underline"
           {...STOP_CARD_EVENTS}
         >
