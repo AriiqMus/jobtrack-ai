@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
 import { useUpdateApplication } from '@/hooks/useUpdateApplication'
 import {
   applicationFormSchema,
@@ -34,6 +35,7 @@ import {
 } from '@/lib/applicationForm'
 import { SOURCES } from '@/lib/applicationStatus'
 import type { AddableField } from './DetailSections'
+import { DiscardChangesDialog } from './DiscardChangesDialog'
 
 const NONE = 'none' // Radix Select can't hold '', so "None" has a value of its own
 
@@ -60,6 +62,13 @@ export function EditForm({
     defaultValues: original,
   })
   const { errors, isDirty, isSubmitting } = form.formState
+
+  // Leaving with unsaved changes asks first (D15). The guard stays on while a save is in
+  // flight; a successful save resets the form to clean before it closes.
+  const label = `${app.company}, ${app.job_title}`
+  const { blocker } = useUnsavedChangesGuard({ active: isDirty, label })
+  const [askingToCancel, setAskingToCancel] = useState(false)
+  const blocked = blocker.state === 'blocked'
   const [formError, setFormError] = useState<string | null>(null)
   const [zone] = useState(() => timezoneLabel(new Date()))
 
@@ -249,7 +258,11 @@ export function EditForm({
       <div className="sticky bottom-20 z-10 flex items-center justify-between gap-3 border-t bg-background py-3 md:bottom-0">
         <span className="text-sm text-muted-foreground">{isDirty && '● Unsaved changes'}</span>
         <div className="flex gap-2">
-          <Button type="button" variant="outline" onClick={onDone}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => (isDirty ? setAskingToCancel(true) : onDone())}
+          >
             Cancel
           </Button>
           <Button type="submit" disabled={isSubmitting}>
@@ -257,6 +270,20 @@ export function EditForm({
           </Button>
         </div>
       </div>
+
+      <DiscardChangesDialog
+        open={askingToCancel || blocked}
+        label={label}
+        onKeep={() => (blocked ? blocker.reset?.() : setAskingToCancel(false))}
+        onDiscard={() => {
+          if (blocked) {
+            blocker.proceed?.()
+          } else {
+            setAskingToCancel(false)
+            onDone()
+          }
+        }}
+      />
     </form>
   )
 }

@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { useLocation } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { toListItem } from '@/api/applications'
 import { applicationKeys } from '@/api/queryKeys'
 import { setToken } from '@/api/token'
@@ -73,10 +73,23 @@ function renderEdit(app: Application, options: { route?: string; state?: unknown
   function StateProbe() {
     return <output data-testid="state">{JSON.stringify(useLocation().state ?? null)}</output>
   }
+  /** Test-only navigation: push this application's page, or go back in history. */
+  function NavProbe() {
+    const navigate = useNavigate()
+    return (
+      <>
+        <button onClick={() => void navigate(`/applications/${app.id}`)}>
+          open the application
+        </button>
+        <button onClick={() => void navigate(-1)}>browser back</button>
+      </>
+    )
+  }
   const rendered = renderWithProviders(
     <>
       <App />
       <StateProbe />
+      <NavProbe />
     </>,
     { route: options.route ?? `/applications/${app.id}`, state: options.state },
   )
@@ -359,4 +372,112 @@ it('disables Edit while a status change is saving', async () => {
   gate.resolve()
   await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled())
   expect(within(document.body).getByRole('button', { name: 'Status: Applied' })).toBeInTheDocument()
+})
+
+describe('unsaved changes', () => {
+  const location = () => screen.getByTestId('location').textContent
+  const sidebarLink = (name: string) =>
+    within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name })
+  const dialog = () => screen.queryByRole('alertdialog', { name: 'Discard your changes?' })
+
+  /** Ann editing Grab with "Draft text" typed into Notes. */
+  async function dirtyForm(app = grab(), options: { route?: string } = {}) {
+    const rendered = renderEdit(app, options)
+    if (options.route) {
+      await rendered.user.click(screen.getByRole('button', { name: 'open the application' }))
+    }
+    await rendered.user.click(await editButton())
+    await rendered.user.type(screen.getByLabelText('Notes'), 'Draft text')
+    return rendered
+  }
+
+  it('asks before Cancel discards changes; Keep editing keeps the text', async () => {
+    const { user } = await dirtyForm()
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(dialog()).toBeInTheDocument()
+    expect(
+      screen.getByText("Your changes to Grab, Backend Engineer haven't been saved."),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }))
+    expect(dialog()).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Notes')).toHaveValue('Draft text')
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await user.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(await editButton()).toBeInTheDocument()
+    expect(screen.queryByText('Draft text')).not.toBeInTheDocument()
+  })
+
+  it('Cancel on a clean form leaves without asking', async () => {
+    const { user } = renderEdit(grab())
+    await user.click(await editButton())
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(dialog()).not.toBeInTheDocument()
+    expect(await editButton()).toBeInTheDocument()
+  })
+
+  it('blocks an in-app link and Back while dirty, and lets them through after Discard', async () => {
+    const app = grab()
+    const { user } = await dirtyForm(app, { route: '/dashboard' })
+    const here = `/applications/${app.id}`
+
+    await user.click(sidebarLink('Dashboard'))
+    expect(dialog()).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }))
+    expect(location()).toBe(here)
+    expect(screen.getByLabelText('Notes')).toHaveValue('Draft text')
+
+    await user.click(screen.getByRole('button', { name: 'browser back' }))
+    expect(dialog()).toBeInTheDocument()
+    expect(location()).toBe(here)
+    await user.click(screen.getByRole('button', { name: 'Discard' }))
+    await waitFor(() => expect(location()).toBe('/dashboard'))
+    expect(dialog()).not.toBeInTheDocument()
+  })
+
+  it('lets a link through after Discard', async () => {
+    const { user } = await dirtyForm()
+
+    await user.click(sidebarLink('Dashboard'))
+    await user.click(screen.getByRole('button', { name: 'Discard' }))
+
+    await waitFor(() => expect(location()).toBe('/dashboard'))
+  })
+
+  it('does not ask after a successful save', async () => {
+    const { user } = await dirtyForm()
+    await user.click(save())
+    await screen.findByText('Draft text') // back in the view
+
+    await user.click(sidebarLink('Dashboard'))
+
+    expect(dialog()).not.toBeInTheDocument()
+    await waitFor(() => expect(location()).toBe('/dashboard'))
+  })
+
+  it('asks first when leaving during a save', async () => {
+    const { user, holdPatch } = await dirtyForm()
+    const gate = holdPatch()
+    await user.click(save())
+    await screen.findByRole('button', { name: 'Saving…' })
+
+    await user.click(sidebarLink('Dashboard'))
+
+    expect(dialog()).toBeInTheDocument()
+    gate.resolve()
+  })
+
+  it('does not block the redirect when the session ends', async () => {
+    const { user, failPatch } = await dirtyForm()
+    failPatch(401, { error: { code: 'unauthenticated', message: 'Unauthenticated.' } })
+
+    await user.click(save())
+
+    await waitFor(() => expect(location()).toBe('/login'))
+    expect(dialog()).not.toBeInTheDocument()
+  })
 })
