@@ -159,7 +159,25 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
     - **Log out** (sidebar and mobile menu): asks with the same dialog first; Discard then logs out. Logging out isn't a navigation (it clears the token, and `RequireAuth` removes the page), so `useBlocker` can't see it. The guard publishes "a form is dirty" to a small store (`src/lib/unsavedChanges.ts`, read with `useSyncExternalStore`), and `LogoutButton` checks that store before logging out.
     - **Closing or reloading the tab:** a `beforeunload` handler, so the browser shows its own prompt (its text can't be customised).
     - **Clean form:** no prompt anywhere.
-15b. **The session ending while editing** (user point 2, **open: awaiting the user's decision**). Today a 401 on any authenticated request (Save, or a background `/me` check) clears the token (reason `expired`) and empties the query cache (`api/client.ts`, `AuthEvents`). `RequireAuth` then stops rendering its pages and redirects to `/login` in the same render. So the edit page unmounts, the guard can't ask, and the typed text is lost; after logging in, the person returns to the page in view mode. A logout in another tab does the same. How to keep the text is decided before building.
+15b. **Keeping typed text when the session ends: a draft in this tab** (user point 2; option A chosen). Today a 401 on any authenticated request (Save, or a background `/me` check) clears the token and empties the cache. `RequireAuth` then redirects to `/login` in the same render, unmounting the edit page, so typed text was lost. A logout in another tab does the same. The draft keeps it:
+    1. **What's stored:** `sessionStorage` key `jobtrack.draft.{userId}.{applicationId}`, holding `{ savedAt, changes }`. `changes` holds **only the changed fields**, as form values (exactly what was typed); `savedAt` is an ISO time.
+    2. **When it's written:**
+       - 500 ms after typing stops, while the form is dirty;
+       - **immediately** when Save is pressed (before the request, so a 401 on Save can't beat it);
+       - **immediately** when a dirty form unmounts **unexpectedly**, meaning without Save, Discard, delete, or a navigation the person confirmed. The page sets a "leaving on purpose" flag for those, and the unmount cleanup writes the draft only when it's unset.
+    3. **When it's cleared:**
+       - **Save success, Discard** (Cancel, the blocker's or Log out's) and **delete** first cancel any pending 500 ms write, then remove the draft.
+       - **A failed Save keeps it** (401, 422, network, 500).
+       - **A deliberate Log out** (clean, or after Discard) removes every draft in the tab. Only a session that *ended* (401, another tab) keeps them.
+    4. **The session ending redirects to login without the discard dialog.** The blocker's condition includes "the session is still active" (a token is stored), so `RequireAuth`'s redirect is never blocked. The unexpected-unmount write (rule 2) saves the text instead.
+    5. **Offering it back:**
+       - When the page opens and a draft exists for this user and application, a notice at the top reads "You have unsaved changes from {time}." with **Restore** and **Discard**.
+       - **Restore** puts the draft's fields **on top of the latest server data** and opens Edit. The form's baseline is the server data, so Save sends exactly the restored fields that still differ; a field not in the draft shows the server's current value. Discard removes the draft.
+       - **While the notice is showing, Edit and the "+ Add …" prompts are disabled** until the choice is made, so a new edit can't overwrite the draft. "Add and fill in details" never meets a draft: the application is brand new.
+    6. **Another user on the tab:** whenever the logged-in user becomes known (the `/me` response), every draft whose key holds a **different user id is deleted** (`pruneDrafts(userId)`), not just hidden.
+    7. **Storage full or blocked:** every read and write is wrapped. If `sessionStorage` throws (quota, privacy mode, disabled), editing works exactly as without drafts, and nothing is shown to the person.
+    8. **Privacy:** the draft lives only in this tab's `sessionStorage`, gone when the tab closes; the same exposure as the token already in `localStorage`. It's never sent anywhere.
+    9. **Scheduling:** built as the plan's last task, so it can be postponed if Week 4 runs late without blocking the rest.
 
 ### Back and quick-add
 
@@ -182,14 +200,16 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
     - `src/hooks/useApplication.ts`, `useUpdateApplication.ts`, `useDeleteApplication.ts` and `useUnsavedChangesGuard.ts`;
     - `src/lib/applicationForm.ts`, with the zod schema, `toFormValues`, `toChanges`, and the interview-time conversions;
     - `src/lib/stageDurations.ts`;
-    - `src/lib/unsavedChanges.ts`, the dirty-form store `LogoutButton` reads.
+    - `src/lib/unsavedChanges.ts`, the dirty-form store `LogoutButton` reads;
+    - `src/lib/drafts.ts` (`readDraft`, `writeDraft`, `clearDraft`, `clearAllDrafts`, `pruneDrafts`, all safe when storage throws) and `src/hooks/useEditDraft.ts`.
 19. **Changed files:**
     - `App.tsx`, routing `/applications/:id` to `ApplicationDetailPage`;
     - `main.tsx` and `renderWithProviders.tsx`, for the router move;
     - `QuickAddDialog.tsx` and `useCreateApplication.ts`;
     - the board card, the table and the card menu, to pass `state.from`;
     - `useMoveApplication.ts`, to write the detail cache instead of invalidating it, and for 404 removal;
-    - `LogoutButton.tsx`, to ask when a form is dirty;
+    - `LogoutButton.tsx`, to ask when a form is dirty, and to clear drafts on a deliberate logout;
+    - `useAuth.ts` (or `AuthEvents`), to call `pruneDrafts` when the user is known;
     - the README.
 20. **shadcn components** added as generated files: `textarea` and `alert-dialog`, built on the existing `radix-ui` package. **No new npm dependency.**
 
@@ -257,6 +277,17 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
   - a refresh after that shows the view, not edit mode;
   - Add still stays on the page;
   - double submit still sends one POST.
+
+- **Draft (15b):**
+  - a 401 on Save redirects to `/login` with no discard dialog; after logging in again, opening the application offers the draft, and Restore opens Edit with the typed values;
+  - a 401 while typing (a background request), after the 500 ms write, keeps the draft the same way;
+  - no draft is offered after a successful Save, or after Discard or delete;
+  - Restore keeps a field that was changed elsewhere (a field not in the draft shows the server's new value, and Save doesn't send it);
+  - another user logging in on the tab is never offered the draft, and the old user's draft key is gone from `sessionStorage`;
+  - Edit and "+ Add …" are disabled while the Restore/Discard notice shows;
+  - a failed Save (500) keeps the draft;
+  - the pending 500 ms write is cancelled by Save success (no draft appears afterwards);
+  - with `sessionStorage.setItem` throwing, editing and saving still work, and no draft is offered.
 
 ## Risks and dependencies
 
