@@ -59,6 +59,25 @@ export type Application = ApplicationListItem & {
   status_history?: StatusHistoryItem[]
 }
 
+/**
+ * The fields PATCH /applications/{id} accepts: only the keys being changed are sent, and a
+ * cleared field is sent as null. Status is not here: the API refuses it (use the status
+ * endpoint).
+ */
+export type ApplicationChanges = Partial<{
+  company: string
+  job_title: string
+  location: string | null
+  job_url: string | null
+  source: ApplicationSource | null
+  salary_min: number | null
+  salary_max: number | null
+  date_applied: string | null // 'YYYY-MM-DD'
+  interview_at: string | null // ISO 8601 with Z or an offset
+  notes: string | null
+  job_description: string | null
+}>
+
 /** Laravel's paginated resource shape: { data, links, meta }. */
 export type Paginated<T> = {
   data: T[]

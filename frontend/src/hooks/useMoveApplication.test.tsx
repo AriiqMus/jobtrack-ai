@@ -2,10 +2,17 @@ import { QueryClient } from '@tanstack/react-query'
 import { act, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { applicationKeys } from '@/api/queryKeys'
-import type { ApplicationListItem, ApplicationStatus, Paginated } from '@/api/types'
-import { deferred, makeApplication } from '@/test/fixtures'
+import type {
+  Application,
+  ApplicationListItem,
+  ApplicationStatus,
+  Paginated,
+  StatusHistoryItem,
+} from '@/api/types'
+import { deferred, makeApplication, makeDetail } from '@/test/fixtures'
 import { renderHookWithClient } from '@/test/renderHookWithClient'
 import { apiUrl, server } from '@/test/server'
+import { useApplication } from './useApplication'
 import { useBoardApplications } from './useBoardApplications'
 import { useMoveApplication, usePendingMoveIds } from './useMoveApplication'
 
@@ -14,13 +21,28 @@ const TODAY = '2026-12-23'
 /**
  * A tiny fake of the applications API that remembers status changes, like the real one:
  *   - GET /applications serves the stored list as it was when the request arrived;
- *   - POST /applications/:id/status updates it (and fills date_applied on Applied).
+ *   - GET /applications/:id serves one stored application with its history, as it was then;
+ *   - POST /applications/:id/status updates it (fills date_applied on Applied, adds a history
+ *     entry) and answers with the full application.
  * hold(id) keeps that card's status request open until released; fail(id, code) makes it fail;
- * holdNextGet() keeps the next board request open.
+ * holdNextGet() keeps the next board request open, holdNextDetailGet() the next detail request.
  */
 function fakeApi(initial: ApplicationListItem[]) {
   const db = new Map(initial.map((a) => [a.id, { ...a }]))
-  const gets = { count: 0 }
+  const history = new Map<string, StatusHistoryItem[]>(
+    initial.map((a) => [
+      a.id,
+      [{ id: 1, from_status: null, to_status: a.status, changed_at: a.created_at }],
+    ]),
+  )
+  const full = (id: string): Application => ({
+    ...db.get(id)!,
+    notes: null,
+    job_description: null,
+    status_history: [...history.get(id)!],
+  })
+  const gets = { count: 0, detail: 0 }
+  let detailGate: Promise<void> | null = null
   const gates = new Map<string, Promise<void>>()
   const failures = new Map<string, number>()
   let getGate: Promise<void> | null = null
@@ -46,6 +68,14 @@ function fakeApi(initial: ApplicationListItem[]) {
       }
       return HttpResponse.json(body)
     }),
+    http.get(apiUrl('/applications/:id'), async ({ params }) => {
+      gets.detail++
+      const snapshot = full(String(params.id))
+      const gate = detailGate
+      detailGate = null
+      if (gate) await gate
+      return HttpResponse.json({ data: snapshot })
+    }),
     http.post(apiUrl('/applications/:id/status'), async ({ params, request }) => {
       const id = String(params.id)
       await gates.get(id)
@@ -64,10 +94,17 @@ function fakeApi(initial: ApplicationListItem[]) {
       }
       const { status } = (await request.json()) as { status: ApplicationStatus }
       const app = db.get(id)!
+      const entries = history.get(id)!
+      entries.unshift({
+        id: entries.length + 1,
+        from_status: app.status,
+        to_status: status,
+        changed_at: '2026-12-23T04:00:00+00:00',
+      })
       app.status = status
       if (status === 'Applied' && !app.date_applied) app.date_applied = TODAY
       app.updated_at = '2026-12-23T04:00:00+00:00'
-      return HttpResponse.json({ data: { ...app, notes: null, job_description: null } })
+      return HttpResponse.json({ data: full(id) })
     }),
   )
 
@@ -87,6 +124,11 @@ function fakeApi(initial: ApplicationListItem[]) {
     holdNextGet() {
       const gate = deferred<void>()
       getGate = gate.promise
+      return gate
+    },
+    holdNextDetailGet() {
+      const gate = deferred<void>()
+      detailGate = gate.promise
       return gate
     },
   }
@@ -247,18 +289,64 @@ it('marks a card pending while saving', async () => {
   await waitFor(() => expect(result.current.pending.has(card.id)).toBe(false))
 })
 
-it('invalidates table and detail data on success', async () => {
+it('writes the response into the detail cache and invalidates the table', async () => {
   const card = maybank()
   fakeApi([card])
   const { result, queryClient } = renderMover([card])
   const tableKey = applicationKeys.table({ ordering: '-updated_at', page: 1 })
+  const detailKey = applicationKeys.detail(card.id)
   queryClient.setQueryData(tableKey, { data: [card] })
-  queryClient.setQueryData(applicationKeys.detail(card.id), card)
+  queryClient.setQueryData(detailKey, makeDetail({ ...card }))
 
   act(() => result.current.mover.move(card, 'Applied'))
 
   await waitFor(() => expect(queryClient.getQueryState(tableKey)?.isInvalidated).toBe(true))
-  expect(queryClient.getQueryState(applicationKeys.detail(card.id))?.isInvalidated).toBe(true)
+  const detail = queryClient.getQueryData<Application>(detailKey)
+  expect(detail?.status).toBe('Applied')
+  expect(detail?.status_history?.map((h) => h.to_status)).toEqual(['Applied', 'Saved'])
+  expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(false)
+})
+
+it('removes the cached detail when the application no longer exists', async () => {
+  const card = maybank()
+  const api = fakeApi([card])
+  api.fail(card.id, 404)
+  const { result, queryClient } = renderMover([card])
+  queryClient.setQueryData(applicationKeys.detail(card.id), makeDetail({ ...card }))
+
+  act(() => result.current.mover.move(card, 'Offer'))
+
+  await waitFor(() => expect(result.current.mover.error).not.toBeNull())
+  expect(queryClient.getQueryData(applicationKeys.detail(card.id))).toBeUndefined()
+})
+
+it('an older detail response in flight cannot overwrite the moved status', async () => {
+  const card = maybank()
+  const api = fakeApi([card])
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  queryClient.setQueryData(applicationKeys.board, [card])
+  queryClient.setQueryData(applicationKeys.detail(card.id), makeDetail({ ...card }))
+  const { result } = renderHookWithClient(
+    () => ({ mover: useMoveApplication(), detail: useApplication(card.id) }),
+    queryClient,
+  )
+
+  // A detail refetch starts and is held open; it carries the OLD status (Saved).
+  const staleGet = api.holdNextDetailGet()
+  act(() => {
+    void queryClient.invalidateQueries({ queryKey: applicationKeys.detail(card.id) })
+  })
+  await waitFor(() => expect(api.gets.detail).toBe(1))
+
+  act(() => result.current.mover.move(card, 'Applied'))
+  await waitFor(() => expect(result.current.detail.data?.status).toBe('Applied'))
+
+  staleGet.resolve() // the old response arrives after the move's response
+  await new Promise((r) => setTimeout(r, 50))
+  expect(result.current.detail.data?.status).toBe('Applied')
+  expect(api.gets.detail).toBe(1) // and the move didn't fetch the detail again
 })
 
 it('refreshes the board only after the last pending change settles', async () => {
