@@ -149,11 +149,11 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
     - Opening the form converts the stored time to the browser's local `YYYY-MM-DDTHH:mm` for the input.
     - On save, the local value is converted to ISO 8601 with that moment's own offset (so a DST zone gets the right one), e.g. `2027-01-05T10:00:00+08:00`.
     - Clearing it sends `null`.
-13. **Buttons:** a sticky bar with "● Unsaved changes" (when dirty), **Cancel** and **Save**. While saving, Save reads "Saving…" and is disabled, and the guard below doesn't block the navigation that follows a successful save.
+13. **Buttons:** a sticky bar with "● Unsaved changes" (when dirty), **Cancel** and **Save**. While saving, Save reads "Saving…" and is disabled. The guard below stays active while saving: leaving during a save asks first. A successful save resets the form to clean, so nothing asks afterwards.
 14. **Entering edit mode:**
     - **Edit**, a "+ Add …" prompt (which focuses its field), or arriving from "Add and fill in details".
     - Edit mode is page state, not part of the URL. The "open in edit mode" flag travels in `location.state` and is used once, then cleared with a `replace` navigation to the same URL whose state **keeps `from`** (`{ from }` with only `edit` dropped), so a refresh shows the view and Back still knows where to go.
-15. **Unsaved-changes guard** (user point 5). It's active while the form is dirty and not saving.
+15. **Unsaved-changes guard** (user point 5). It's active while the form is dirty, **including while a save is in flight**. The token check lets the login redirect through when the session ends.
     - **Cancel:** asks "Discard your changes?" with **Keep editing** / **Discard**.
     - **In-app links, the sidebar, the Back link and browser Back:** `useBlocker` shows the same dialog. Discard lets the navigation through (`blocker.proceed`); Keep editing stays (`blocker.reset`).
     - **Log out** (sidebar and mobile menu): asks with the same dialog first; Discard then logs out. Logging out isn't a navigation (it clears the token, and `RequireAuth` removes the page), so `useBlocker` can't see it. The guard publishes "a form is dirty" to a small store (`src/lib/unsavedChanges.ts`, read with `useSyncExternalStore`), and `LogoutButton` checks that store before logging out.

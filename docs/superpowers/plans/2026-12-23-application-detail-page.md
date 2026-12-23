@@ -163,7 +163,7 @@ it('still starts at the given route and state', () => {
   - `DETAIL_STALE_MS = 5 * 60_000`.
   - `useApplication(id: string, options?: { enabled?: boolean }): UseQueryResult<Application, ApiError>`.
   - Fixtures: `makeDetail(overrides?: Partial<Application>): Application` (adds `notes: null`, `job_description: null`, and one `Saved` history entry) and `detailHandler(app: Application | 404)`, which answers `GET /applications/:id`.
-  - `useMoveApplication`'s `onSuccess` now writes `setQueryData(applicationKeys.detail(app.id), app)` in place of invalidating it. A 404 also calls `removeQueries(detail(id))`.
+  - `useMoveApplication`'s `onSuccess` now does `await qc.cancelQueries({ queryKey: applicationKeys.detail(app.id) })`, then `setQueryData(applicationKeys.detail(app.id), app)`, in place of invalidating it. Cancelling first means an older detail response still in flight can't overwrite the newer one. A 404 also calls `removeQueries(detail(id))`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -181,6 +181,9 @@ it('writes the response into the detail cache and invalidates the table', async 
   // its status_history comes from the response, and isInvalidated is false for detail, true for tables
 })
 it('removes the cached detail when the application no longer exists', async () => {})
+it('an older detail response in flight cannot overwrite the moved status', async () => {
+  // detail GET held (refetch started), move succeeds, then release the GET with the old status → cache keeps the new status
+})
 ```
 
 - [ ] **Step 2: Run them.** Expected: FAIL (`useApplication` missing; the detail still invalidated).
@@ -211,6 +214,7 @@ it('removes the cached detail when the application no longer exists', async () =
   - `formatSalary(min: number | null, max: number | null): string | null`
   - `httpUrlOrNull(url: string | null): string | null`
   - `formatDateTime(iso: string): string` in `dates.ts`, e.g. `Tue, 5 Jan 2027, 10:00 am` in the browser's zone
+  - `needsFolding(text: string): boolean`: true when the text has over 600 characters or over 8 lines. It's the one rule for Show more, in the app and in tests.
   - `ApplicationDetailPage`, routed at `/applications/:id` and rendered as `<DetailView key={id} id={id} />`, so a new id starts fresh.
   - `DetailSections` props: `{ app: Application; onAdd: (field: 'interview_at' | 'notes' | 'job_description') => void; addDisabled?: boolean }`. The page passes a no-op `onAdd` until Task 6.
   - `DetailHeader` props: `{ app: Application; back: { to: string; label: string }; actions: ReactNode }`.
@@ -223,6 +227,7 @@ it('measures each stage to the next newer entry, and the current one to now', ()
   // history newest first: Interview 2026-12-20, Applied 2026-12-12, Saved 2026-12-10
   // → ['3 days so far', '8 days', '2 days']
 })
+it('folds text over 600 characters or over 8 lines, and nothing else', () => { /* 601 chars true; 600 chars on one line false; 9 short lines true; 8 lines false */ })
 it('words durations', () => { /* 3h → 'under a day'; 1d → '1 day'; 59d → '59 days'; 63d → '9 weeks' */ })
 // formatApplication.test.ts
 it('formats salary ranges', () => { /* (6000,8000) 'RM 6,000 – 8,000 / month'; (6000,null) 'From RM 6,000 / month'; (null,8000) 'Up to RM 8,000 / month'; (null,null) null */ })
@@ -261,7 +266,7 @@ it('starts fresh when the id changes', async () => {
   - **Header:** title `{company}, {job_title}`; the meta line joins location · source · `Applied {formatDateOnly}`, skipping empty parts.
   - **Back link:** for now always `← Back to board` → `/applications` (Task 4 makes it remember).
   - **Header actions:** none yet. The status menu (Task 5), `Edit` (Task 6) and `More actions` → Delete (Task 8) arrive with their behaviour, rather than as dead controls now. The page passes `actions={null}` until then.
-  - **Notes and description:** `whitespace-pre-wrap break-words`. The description folds at about 8 lines (`line-clamp-8`), with a Show more toggle shown only when it overflows; in tests, show it whenever the description has over 600 characters.
+  - **Notes and description:** `whitespace-pre-wrap break-words`. The description folds (`line-clamp-8`) with a Show more / Show less toggle exactly when `needsFolding(description)` is true. There's no layout measuring, so the app and the tests use the same rule.
   - **Not found:** a 404 is `error instanceof ApiError && error.status === 404`.
 - [ ] **Step 4: Run the full check command.** Expected: PASS.
 - [ ] **Step 5: Commit** `feat(frontend): show an application's details and history`.
@@ -359,7 +364,10 @@ it('moves the card on a cached board too', async () => {})
   - `localInputToIso(local: string): string`: `'2027-01-05T10:00'` gives `'2027-01-05T10:00:00+08:00'` in Asia/Kuala_Lumpur, using that moment's own offset.
   - `isoToLocalInput(iso: string): string`
   - `timezoneLabel(at?: Date): string`, e.g. `'GMT+08:00'`
-  - `useUpdateApplication(id: string)`: a mutation with key `['boardChange','update']`. `onSuccess` writes the detail cache, calls `replaceCard(qc, toListItem(app))` and invalidates `applicationKeys.tables`; `onSettled` calls `refreshBoardIfIdle`.
+  - `useUpdateApplication(id: string, { onGone }: { onGone: () => void })`: a mutation with key `['boardChange','update']`.
+    - `onSuccess` first cancels any detail fetch in flight (`await qc.cancelQueries({ queryKey: detail(id) })`), then writes the detail cache, calls `replaceCard(qc, toListItem(app))` and invalidates `applicationKeys.tables`.
+    - **A 404** calls `removeCard(qc, id)` and `onGone()`. The page then sets `gone`, which disables the detail query and shows "This application doesn't exist" with no extra GET; its unmount cleanup removes the cached detail, the same pattern as delete.
+    - `onSettled` calls `refreshBoardIfIdle`.
   - `EditForm({ app, focusField, onDone, onDirtyChange, onSavingChange })`, where `onDone()` returns to view mode.
   - The page's `editing` state, entered by `Edit`, by an add prompt (focusing that field) or by `location.state.edit`. The flag is consumed once via `navigate(pathname + search, { replace: true, state: { from: state.from } })`.
 
@@ -390,6 +398,10 @@ it('blocks a half-typed date or interview time', async () => {
 })
 it('sends a truly emptied interview time as null', async () => {})
 it('shows a server field error under its field', async () => { /* 422 fields.job_url */ })
+it("a 404 on Save removes the card from the board and shows that it doesn't exist", async () => {
+  // board cached; PATCH → 404 → board cache lacks the card; "This application doesn't exist" shown; no GET of the detail
+})
+it('an older detail response in flight cannot overwrite the saved values', async () => {})
 it('shows Saving… and disables Save while saving', async () => {})
 it('double-clicking Save sends one PATCH', async () => {})       // Review Focus 5
 it('updates the cached board card, invalidates the table and refreshes the board once', async () => {})
@@ -427,14 +439,14 @@ it('disables Edit while a status change is saving', async () => {})
 
 **Interfaces:**
 - Produces:
-  - `unsavedChanges`: `setUnsavedChanges(owner: string | null)`, `useUnsavedChanges(): string | null` (via `useSyncExternalStore`). The owner is the `{company}, {job title}` text the dialog names.
+  - `unsavedChanges`: `setUnsavedChanges(owner: UnsavedOwner | null)` and `useUnsavedChanges(): UnsavedOwner | null` (via `useSyncExternalStore`), with `type UnsavedOwner = { label: string; onDiscard: () => void }`. `label` is the `{company}, {job title}` text the dialog names. `onDiscard` is how Log out tells the open form it's being discarded (Task 11 uses it for the draft).
   - `useUnsavedChangesGuard({ active, label }: { active: boolean; label: string }): { blocker: Blocker }`. While `active`:
     - `useBlocker(({ currentLocation, nextLocation }) => getToken() !== null && (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search))`;
     - a `beforeunload` listener calling `preventDefault()`;
     - `setUnsavedChanges(label)`, cleared on inactive or unmount.
   - `DiscardChangesDialog({ open, label, onKeep, onDiscard })` with the exact copy.
-  - `EditForm` passes `active = isDirty && !isSubmitting`. Cancel when dirty opens the dialog, and when clean leaves at once. The blocker's `blocked` state opens the dialog: Discard calls `blocker.proceed()`, Keep editing calls `blocker.reset()`.
-  - `LogoutButton`: when `useUnsavedChanges()` isn't null, it opens the dialog first; Discard clears the store, then logs out.
+  - `EditForm` passes `active = isDirty`, so the guard stays on while a save is in flight. The token check in the blocker lets the login redirect through when the session ends. Cancel when dirty opens the dialog, and when clean leaves at once. The blocker's `blocked` state opens the dialog: Discard calls `blocker.proceed()`, Keep editing calls `blocker.reset()`.
+  - `LogoutButton`: when `useUnsavedChanges()` isn't null, it opens the dialog first. Discard calls `owner.onDiscard()`, clears the store, then logs out.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -449,6 +461,7 @@ it('prevents beforeunload only while dirty', async () => {
   // const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); e.defaultPrevented
 })
 it('does not ask after a successful save', async () => {})
+it('asks first when leaving during a save', async () => { /* PATCH held; click a sidebar link → dialog shown */ })
 it('does not block the redirect when the session ends', async () => { /* dirty form; PATCH → 401 → location /login, no dialog */ })
 // AppLayout.test.tsx
 it('Log out asks first when a form is dirty', async () => { /* Keep editing → no POST /auth/logout; Discard → logout POST, /login */ })
@@ -475,6 +488,7 @@ it('Log out does not ask when nothing is dirty', async () => {})
   - **It treats a 404 as success** by catching `ApiError` 404 in `mutationFn`.
   - **On success it calls `onDeleted()` first.** The page sets `deleted`, which disables the query; then the hook cancels any detail fetch, removes the card from the board, invalidates the table, calls `refreshBoardIfIdle`, and the page navigates `backTarget(state).to` with `replace: true`.
   - **The page's unmount cleanup** calls `removeQueries(detail(id))` when `deleted`.
+  - **A failed delete** (anything but 404) keeps the dialog open, shows the error message (`error.message` from `ApiError`) inside it, and re-enables Delete for another try. Nothing is removed from any cache.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -491,6 +505,9 @@ it('never refetches the deleted application or flashes a loading or missing stat
 it('removes the cached detail once the page has closed', async () => {})
 it('treats a 404 as deleted', async () => {})
 it('shows Deleting… and disables the button while deleting', async () => {})
+it('keeps the dialog open with the error when delete fails, and lets you try again', async () => {
+  // DELETE → 500 → dialog still open, error message shown, page still there; DELETE succeeds on the next click → leaves
+})
 ```
 
 - [ ] **Step 2: Run them.** Expected: FAIL.
@@ -557,6 +574,7 @@ it('both buttons are disabled while saving, and a double click sends one POST', 
   7. "Add and fill in details" from a column.
   8. 360 px viewport: one column, history below.
 - [ ] **Step 4: Commit** `docs: document the application page`.
+- [ ] **Step 5: If Task 11 is postponed,** ask the user about pushing and opening the PR now.
 
 ---
 
@@ -585,11 +603,14 @@ Built last so it can be postponed (D15b.9).
   - `pruneDrafts(userId: string): void`, which deletes keys of other users
 
   Every storage call is in `try/catch` and silent on failure. Unparseable JSON reads as `null` and is removed.
-  - `useEditDraft({ userId, applicationId, original, values, dirty }): { scheduleWrite(): void; writeNow(): void; discard(): void; markLeaving(): void }`:
+  - `useEditDraft({ userId, applicationId, original, values, dirty, badInputFields }): { scheduleWrite(): void; writeNow(): void; discard(): void; markLeaving(): void }`. `badInputFields(): Set<'date_applied' | 'interview_at'>` reads the inputs' `validity.badInput` at write time:
     - a 500 ms debounced write of the changed fields (`values` vs `original`, form values);
     - `writeNow` on Save press;
     - `discard` cancels the pending write, then clears;
-    - its unmount cleanup writes immediately when `dirty` and `markLeaving` hasn't been called.
+    - its unmount cleanup writes immediately when `dirty` and `markLeaving` hasn't been called;
+    - **a field in `badInputFields()` is left out** of every draft, so a half-typed date can never come back as a cleared (null) value.
+  - **Log out + Discard:** the form's `UnsavedOwner.onDiscard` (Task 7) calls `discard()` and `markLeaving()`, so the pending write is cancelled and the unmount writes nothing.
+  - **A 404 on Save** (Task 6's `onGone`) also calls `discard()` and `markLeaving()`: the application is gone.
   - `DraftNotice({ savedAt, onRestore, onDiscard })` with the exact copy. While it shows, the page passes `addDisabled` and disables `Edit`.
   - **Restore** opens the form with `toFormValues(latest)` as the baseline and the draft's fields applied as dirty values.
 
@@ -623,6 +644,13 @@ it('never offers the draft to another user, and deletes it', async () => {
 it('waits for Restore or Discard before Edit and the add prompts work', async () => {})
 it('edits and saves normally when sessionStorage throws', async () => {})
 it('a deliberate Log out clears the drafts', async () => {})
+it('Log out + Discard from a dirty form leaves no draft', async () => {
+  // type in Notes (pending write); Log out → Discard → sessionStorage has no jobtrack.draft.* key after the form unmounts
+})
+it('leaves a half-typed interview time out of the draft', async () => {
+  // stored interview_at set; stub Interview time validity.badInput; type in Notes; session ends (401); log in, Restore, Save
+  // → PATCH body has notes and no interview_at key (the stored time is not sent as null)
+})
 ```
 
 - [ ] **Step 2: Run them.** Expected: FAIL.
