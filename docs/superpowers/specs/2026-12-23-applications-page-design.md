@@ -1,10 +1,10 @@
 # Feature 5: Applications page (board and table) — design
 
-Date: 2026-12-23 · Status: awaiting approval · Spec reference: *JobTrack AI — Project Documentation*, M2, FR-05, FR-07, FR-08, US-01, US-02, §10 (pages 5 and 6, design guidelines), Week 4
+Date: 2026-12-23 · Status: Approved · Spec reference: *JobTrack AI — Project Documentation*, M2, FR-05, FR-07, FR-08, US-02, US-03, §10 (pages 5 and 6, design guidelines), Week 4
 
 ## Objective and the problem it solves
 
-Feature 4 gave us the applications API, but the browser still shows "coming soon" at `/applications`. This feature is the page where a person sees and moves their job search: a Kanban board (one column per status, drag a card to change its status) and a sortable, filterable table. A quick-add dialog records a new application in under a minute (US-01).
+Feature 4 gave us the applications API, but the browser still shows "coming soon" at `/applications`. This feature is the page where a person sees and moves their job search: a Kanban board (one column per status, drag a card to change its status, US-03) and a sortable, filterable table. A quick-add dialog records a new application in under a minute (US-02).
 
 Week 4 is split into two specs. This is **spec A**. **Spec B** is the detail page `/applications/:id`: the full add/edit form, status timeline, notes, interview date and delete.
 
@@ -58,6 +58,17 @@ From you:
 - **Filters and search are for the table only** in this version.
 - **Tests:** a failed move returns the card; card A failing doesn't undo card B; more than 100 applications all load.
 
+Your changes at approval (2026-12-23), worked into the decisions below:
+
+- **Drag sensors:** with `@dnd-kit/core`, `MouseSensor` (5 px) and `TouchSensor` (250 ms), not `PointerSensor`. With dnd-kit's newer React package, the same rules per pointer type. Swiping over cards on a phone scrolls and never drags (decision 9).
+- **Board refresh after changes:** when a move settles (success or failure) and no other board change is pending, invalidate the board query. This replaces the earlier "the board isn't invalidated" call (decision 6).
+- **Quick-add** cancels in-flight board fetches, adds the card to the cache, then follows the same refresh rule (decision 15).
+- **The full error card shows only when there is no cached board.** A failed background refresh keeps the complete board and shows a small notice with Retry (decision 16).
+- **Keyboard on cards:** Enter or Space on the "⋯" button opens the menu and never starts a drag. The company name is a real link, as in the table. Both are tested (decision 9).
+- **Duplicate ids are removed when board pages are joined.** The `id` tie-breaker doesn't cover an application created while the pages load (decision 4).
+- **Search is limited to 100 characters,** in the input and when reading the URL, matching the API's limit (decision 10).
+- **Story numbers:** quick-add is US-02, dragging is US-03.
+
 My calls, which you can correct, are numbered.
 
 ### Data layer
@@ -82,16 +93,16 @@ My calls, which you can correct, are numbered.
 
 4. **Board query (`useBoardApplications`)**:
    - The query function fetches page 1 with `per_page=100&ordering=-created_at`. It reads `meta.last_page`, then fetches pages 2…last **in parallel** (`Promise.all`) and joins them in page order.
-   - **If any request fails, the whole query fails** and no partial data is cached. This is what guarantees "never a partial board".
-   - `refetchOnWindowFocus: false` *(my call)*. A focus refetch could land while a move is saving and briefly show that card's old status. The board refreshes when you open the page, after Retry and after quick-add.
+   - **If any request fails, the whole query fails** and no partial data is cached. This is what guarantees "never a partial board". (A failed *refresh* keeps the last complete board; see decision 16.)
+   - **Duplicate ids are removed when the pages are joined**, keeping the first occurrence. An application created in another tab while the pages load pushes every later row down by one, so the last row of page 1 comes back again as the first row of page 2. The `id` tie-breaker keeps the order stable but doesn't prevent this. (The opposite case, a row deleted mid-load, can skip one row; the refresh after the next change brings it back.)
+   - `refetchOnWindowFocus: false` *(my call)*. A focus refetch could land while a move is saving and briefly show that card's old status. The board refreshes when you open the page, after Retry, and after board changes settle (decision 6).
    - Columns are built in the component by grouping on `status`, keeping the server order (newest created first).
-   - Two applications created in the same instant could swap places between pages while they load. The API's `id` tie-breaker keeps the order stable, so this can't drop or repeat a row.
 
 5. **Table query (`useApplicationsTable`)**:
    - Reads its params from the URL (decision 10) and calls `listApplications` with `per_page=20`.
    - Uses `placeholderData: keepPreviousData`, so the old page stays visible (dimmed) while the next one loads, instead of flashing a spinner.
 
-6. **Moving a card (`useMoveApplication`)**, one mutation used by both drag and "Move to…":
+6. **Moving a card (`useMoveApplication`)**, one mutation used by both drag and "Move to…". Its mutation key is `['boardChange', 'move']`; quick-add's is `['boardChange', 'create']`. The shared prefix lets the refresh rule below count both.
    - **Before the request** (`onMutate`):
      - `cancelQueries(['applications', 'board'])`, so an older board response can't overwrite the move.
      - Remember that card's previous status.
@@ -102,11 +113,13 @@ My calls, which you can correct, are numbered.
    - **On success** (`onSuccess`):
      - Replace that card in the board cache with the list fields of the server's response, which carry `date_applied` and `updated_at`.
      - Invalidate `['applications', 'table']` and `['applications', 'detail', id]`, so they refetch the next time they're shown.
-     - **The board itself isn't invalidated** *(my call)*. It already has the server's version of the card, and a refetch while another card is saving would show that other card's old status.
+   - **After success or failure** (`onSettled`): **if no other board change is pending, invalidate `['applications', 'board']`.**
+     - The check is `queryClient.isMutating({ mutationKey: ['boardChange'] }) === 1`. TanStack Query still counts the settling mutation as pending inside its own `onSettled`, so `1` means "only this one". The "two moves pending" test proves this holds on the installed TanStack Query version. If it doesn't, compare with `0` instead and keep the test.
+     - Why wait for the last one: a board refetch while card B is saving would return B's old status and briefly undo B's move on screen. Refreshing once, after the last change, picks up anything the server changed without that flicker.
    - **Moving to the column the card is already in** does nothing and sends no request.
 
 7. **Locking a card while it saves:**
-   - The mutation's pending ids are read with `useMutationState({ filters: { mutationKey: ['moveApplication'], status: 'pending' } })`.
+   - The mutation's pending ids are read with `useMutationState({ filters: { mutationKey: ['boardChange', 'move'], status: 'pending' } })`.
    - A pending card can't be dragged (dnd-kit `disabled`) and its "Move to…" menu is disabled.
    - It shows a small spinner, is drawn at reduced opacity and has `aria-busy="true"`.
    - Other cards stay fully usable, so several different cards can save at once.
@@ -122,15 +135,18 @@ My calls, which you can correct, are numbered.
    - Six columns in status order. Each heading has the status colour dot, its name and its count.
    - **Colours** (spec §10), defined once in `applicationStatus.ts`: grey Saved, blue Applied, purple Interview, green Offer, red Rejected, grey Withdrawn.
    - **Card:** company (bold), job title, then location, or "Applied {date}" when `date_applied` is set. A "⋯" button opens a menu with **Move to…** (the five other statuses) and **Open**.
-   - Clicking the card body opens `/applications/:id`.
+   - **The company name is a real link** to `/applications/:id`, as in the table, so it works with the keyboard and with open-in-new-tab. Clicking elsewhere on the card body also opens it.
+   - **Keyboard:** the card itself is the focusable drag target (dnd-kit's `attributes` and `listeners` are on the card). The "⋯" button and the company link stop `keydown` from bubbling to the card, so **Enter or Space on "⋯" opens the menu and never starts a drag, and Enter on the link follows it.** They also stop `mousedown` and `touchstart`, so pressing them never begins a drag either.
    - Each column ends with "+ Add", which opens quick-add with that column's status preselected.
    - **Drag-and-drop uses dnd-kit** (spec §5).
      - Each column is a droppable whose id is its status; each card is a draggable.
      - `onDragEnd` calls the same `move(card, status)` as the menu.
-     - Sensors:
-       - pointer, starting after 5 px of movement, so a click still opens the card;
-       - touch, starting after a 250 ms press, so a phone can still scroll;
-       - keyboard, with dnd-kit's built-in screen-reader announcements, worded with the company name and column.
+     - **Sensors (your call):** with `@dnd-kit/core`, use `MouseSensor` and `TouchSensor`, **not `PointerSensor`**:
+       - `MouseSensor`: activates after 5 px of movement, so a click still opens the card.
+       - `TouchSensor`: activates after a 250 ms press (with a small tolerance, about 5 px), so a quick swipe scrolls the page or the column strip instead of dragging.
+       - `KeyboardSensor`, with dnd-kit's screen-reader announcements, worded with the company name and column.
+       - Why not `PointerSensor`: it handles mouse and touch with one rule, so a distance rule would turn every phone swipe into a drag.
+       - With dnd-kit's newer React package, set the same rules per pointer type: 5 px for mouse, 250 ms for touch.
      - **Package** *(my call)*: the current stable dnd-kit React package at build time (`@dnd-kit/core` unless dnd-kit has marked it superseded). No sortable package, because nothing reorders within a column.
    - **Phones (below `md`):** columns sit in a horizontal scroller, each about 260 px wide. "Move to…" is the main way to move a card there.
    - **The heading count** ("25 applications") is the length of the board list.
@@ -141,7 +157,7 @@ My calls, which you can correct, are numbered.
     - Every table setting lives in the query string: `view=table`, `search`, `status`, `source`, `date_from`, `date_to`, `ordering`, `page`. Refresh, Back and bookmarks keep the view.
     - **Parsing** (`src/lib/applicationFilters.ts`) turns the URL into API params and drops anything invalid: an unknown status, a malformed date, a `page` below 1, an unknown ordering. A hand-edited URL never causes a 422.
     - **Changing any filter, the search or the sort resets `page`.** Filter changes replace the history entry instead of adding one, so Back doesn't step through every keystroke.
-    - **Search** updates the URL 300 ms after typing stops.
+    - **Search** updates the URL 300 ms after typing stops. It is limited to 100 characters, the API's limit: the input has `maxLength={100}`, and the URL parser cuts a longer `search` to its first 100 characters. A pasted long URL can't cause a 422.
     - **The Board/Table tabs** are links: Board goes to `/applications` (dropping the table's params), Table to `/applications?view=table`.
 
 11. **Columns:** company, job title, status (coloured badge), source, location, date applied, last updated.
@@ -171,16 +187,18 @@ My calls, which you can correct, are numbered.
     - The submit button is disabled and reads "Adding…" while saving.
     - **On success:**
       - close and reset the dialog;
+      - `cancelQueries(['applications', 'board'])`, so an older board response can't remove the new card;
       - put the new application's list fields at the top of the board cache, if it's loaded, so it appears at once in its column;
       - invalidate `['applications', 'table']`.
-      - No board refetch, for the same reason as decision 6.
+    - **After success or failure,** the same refresh rule as moves (decision 6): if no other board change is pending, invalidate `['applications', 'board']`.
     - Focus returns to the button that opened the dialog (shadcn's dialog does this).
 
 ### States
 
 16. **States:**
     - **Loading:** skeleton columns on the board and skeleton rows in the table.
-    - **Board error:** a card reading "Couldn't load your applications", the error message and Retry, which refetches every page.
+    - **Board error, nothing cached yet:** a card reading "Couldn't load your applications", the error message and Retry, which refetches every page. This shows only when the query has failed **and** has no data.
+    - **Board refresh failed, board cached:** the complete last board stays on screen, with a small notice above it: "Couldn't refresh your applications." and a Retry button. Because the query fails as a whole, the cached board is always a complete one.
     - **Table error:** the same card, inside the table area.
     - **No applications at all** (board list empty, or table total 0 with no filters): "No applications yet. Add your first one to start tracking." with the Add button.
     - **Filters match nothing:** "No matches" and "Clear filters".
@@ -230,6 +248,8 @@ The fixtures get `makeApplication(overrides)` and an MSW handler that serves a g
   - 250 applications arrive over three pages, and all 250 cards render in the right columns (your test).
   - Page 1 is requested with `ordering=-created_at&per_page=100`.
   - Page 2 failing shows the error card with no columns. Retry then succeeds and shows all cards.
+  - A loaded board whose refresh then fails keeps every card and shows the "Couldn't refresh" notice. Its Retry reloads.
+  - Duplicate ids across pages (the last row of page 1 repeated on page 2) render once.
   - The empty board shows "No applications yet".
 - **Moving:**
   - "Move to → Interview" moves the card at once, and after the response it shows the server's `date_applied`.
@@ -239,6 +259,10 @@ The fixtures get `makeApplication(overrides)` and an MSW handler that serves a g
   - Moving to the same column sends no request.
   - A 404 removes the card and shows "no longer exists".
   - Success invalidates the table queries.
+  - **Board refresh rule:** with two moves pending, no board refetch happens when the first settles, and exactly one happens after the second settles (your test). A single move, success or failure, refetches the board once afterwards.
+- **Card keyboard and links:**
+  - Focusing "⋯" and pressing Enter (and, separately, Space) opens the menu, and no drag starts: no "picked up" announcement, and the card stays in its column.
+  - The company name is a link to `/applications/:id`, and following it navigates there.
 - **Drag mapping:** `onDragEnd` with `{ active: card, over: 'Offer' }` calls `move(card, 'Offer')`. With no `over`, or the same column, it doesn't.
 - **Table:**
   - The first request uses `ordering=-updated_at&page=1&per_page=20`.
@@ -247,10 +271,12 @@ The fixtures get `makeApplication(overrides)` and an MSW handler that serves a g
   - Status, source and the date range send their params. Clear filters removes them all.
   - Next and Previous change `page`. "Showing 21–40 of 42" comes from `meta`.
   - A bad URL (`?view=table&status=Nope&page=-3`) sends neither value.
+  - A 150-character `search` in the URL is sent as its first 100 characters, and the input won't accept more than 100.
   - No results with filters shows "No matches". No results without filters shows the empty state.
   - Rows link to `/applications/:id`.
 - **Quick-add:**
-  - Submitting sends company, title and status, closes the dialog and shows the card in its column.
+  - Submitting sends company, title and status, closes the dialog and shows the card in its column straight away, then refreshes the board once.
+  - A board fetch still in flight when quick-add succeeds is cancelled, so its older response can't remove the new card.
   - Opening from Interview's "+ Add" preselects Interview.
   - An empty submit sends no request.
   - A server 422 on `company` appears under the field.
@@ -258,6 +284,7 @@ The fixtures get `makeApplication(overrides)` and an MSW handler that serves a g
 - **Manual:**
   - Native and Docker with the seeded user.
   - Drag with a mouse.
+  - On a phone (or the browser's touch emulation), swiping over cards scrolls and never drags. A long press then drag moves a card.
   - Drag with the keyboard (Space, arrows, Space).
   - Move a card on a phone-sized viewport with "Move to…".
   - Stop the API mid-move and see the card come back.
@@ -265,7 +292,7 @@ The fixtures get `makeApplication(overrides)` and an MSW handler that serves a g
 ## Risks and dependencies
 
 - **dnd-kit on React 19.3.** If the stable package doesn't support it, try dnd-kit's newer React package. If neither works, stop and ask rather than switch libraries.
-- **Optimistic updates are the trickiest code in the frontend so far.** Rolling back one card by id (not by snapshot), not invalidating the board, and turning off focus refetch are what keep concurrent moves correct. The A/B test guards this.
+- **Optimistic updates are the trickiest code in the frontend so far.** Rolling back one card by id (not by snapshot), refreshing the board only after the last pending change, and turning off focus refetch are what keep concurrent moves correct. The A/B test and the two-moves refresh test guard this.
 - **Board size.** Each 100-row list page is small, because list items omit `job_description` and `notes`. At 1,000 applications that's ten requests at once, still fine. Beyond that, the board would need paging per column, which is out of scope.
 - **Dates and timezones:** handled by decision 14 and its test.
 - **Schedule.** Week 4 ends 27 Dec. Spec B follows straight after; Week 5's MVP milestone needs both.
