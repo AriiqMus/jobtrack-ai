@@ -127,7 +127,8 @@ Open the app at **http://localhost:5173**, not `127.0.0.1:5173`. The API only ac
 | `/` | anyone | Redirects to `/dashboard` or `/login` |
 | `/login`, `/register` | logged out only | Log in; create an account |
 | `/reset-password` | anyone | Request a reset link; from the emailed link, choose a new password |
-| `/dashboard`, `/applications`, `/resumes`, `/matcher`, `/reminders`, `/settings` | logged in only | Sidebar pages. All except the dashboard say "coming soon" for now |
+| `/dashboard`, `/applications`, `/resumes`, `/matcher`, `/reminders`, `/settings` | logged in only | Sidebar pages. All except the dashboard and applications say "coming soon" for now |
+| `/applications/:id` | logged in only | One application ("coming soon" for now) |
 
 How it handles login ([ADR 0008](docs/decisions/0008-token-in-localstorage.md)):
 
@@ -142,6 +143,28 @@ Walk through it locally, with the API and `npm run dev` running:
 3. Log out. On `/login`, choose **Forgot your password?** and request a link. Open the email in Mailpit (http://localhost:8025, or the `MAILPIT_UI_PORT` you set). Follow its link, set a new password, and log in with it.
 4. Open the app in two tabs and log out in one: the other goes to `/login`.
 5. In DevTools' device toolbar (about 390 px wide), the sidebar becomes a top bar and a bottom menu.
+
+### Applications page
+
+`/applications` shows your applications as a **board** (the default) or a **table** (`?view=table`).
+
+- **Board:** one column per status, newest first, with every application loaded. Move a card by dragging it (mouse, or a press-and-hold on touch), with the keyboard (focus a card, Space to pick it up, arrow keys, Space to drop), or from its **⋯ → Move to…** menu. A card is locked while its move saves. If the save fails, only that card goes back and a message says why. The board reloads once no move or add is still saving.
+- **Table:** sorted, filtered and paged by the API, 20 rows a page. Its state is in the URL, so refresh, Back and bookmarks keep the view:
+
+  | Param | Values | Default |
+  |---|---|---|
+  | `view` | `table` (anything else means the board) | board |
+  | `search` | text in company or job title, up to 100 characters; written 300 ms after you stop typing | none |
+  | `status` | `Saved`, `Applied`, `Interview`, `Offer`, `Rejected`, `Withdrawn` | all |
+  | `source` | `LinkedIn`, `JobStreet`, `Company site`, `Referral`, `Other` | all |
+  | `date_from`, `date_to` | `YYYY-MM-DD`, on the date applied; written when you leave the field | none |
+  | `ordering` | `created_at`, `updated_at`, `date_applied`, `company`, `job_title`; `-` in front for descending | `-updated_at` |
+  | `page` | 1, 2, … | 1 |
+
+  Invalid values are ignored rather than sent to the API. Changing the page adds a Back step; changing a filter, the search or the sort replaces it and returns to page 1. **Clear filters** keeps the sort.
+- **Quick-add:** **Add application** in the header (status Saved), or **+ Add** under a column (that column's status), asks for the company, job title and status. The rest is filled in on the application's own page later.
+
+Filters and search are on the table only for now.
 
 The seeder (`php artisan db:seed`) creates `test@example.com` with the password `password`.
 
