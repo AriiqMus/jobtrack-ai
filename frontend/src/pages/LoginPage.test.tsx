@@ -3,7 +3,7 @@ import type { UserEvent } from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { getToken } from '@/api/token'
 import App from '@/App'
-import { ann, meHandler } from '@/test/fixtures'
+import { ann, applicationsHandler, meHandler } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/renderWithProviders'
 import { apiUrl, server } from '@/test/server'
 
@@ -124,6 +124,7 @@ it('disables the submit button while logging in', async () => {
 
 it('returns to the page and query you wanted after logging in', async () => {
   loginSucceeds()
+  server.use(applicationsHandler([])) // the table it lands on loads applications
   const { user } = renderWithProviders(<App />, { route: '/applications?view=table' })
 
   await fillAndSubmit(user)

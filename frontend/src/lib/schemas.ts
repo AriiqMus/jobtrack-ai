@@ -7,6 +7,7 @@
  * ->numbers() and confirmed; full_name max 150.
  */
 import { z } from 'zod'
+import { STATUSES } from './applicationStatus'
 
 /** Trimmed first, so " Ann@X.com " passes. The server lower-cases it. */
 const emailField = z
@@ -51,8 +52,24 @@ export const resetConfirmSchema = z
   .object({ password: newPasswordField, password_confirmation: z.string() })
   .refine(passwordsMatch, mismatch)
 
+/** Quick-add (US-02): the three fields the API needs to create an application. Max 150 each. */
+export const quickAddSchema = z.object({
+  company: z
+    .string()
+    .trim()
+    .min(1, { error: 'Enter the company.' })
+    .max(150, { error: 'Company must be 150 characters or fewer.' }),
+  job_title: z
+    .string()
+    .trim()
+    .min(1, { error: 'Enter the job title.' })
+    .max(150, { error: 'Job title must be 150 characters or fewer.' }),
+  status: z.enum(STATUSES),
+})
+
 // What each form's onSubmit receives (after trimming).
 export type LoginValues = z.infer<typeof loginSchema>
 export type RegisterValues = z.infer<typeof registerSchema>
 export type ResetRequestValues = z.infer<typeof resetRequestSchema>
 export type ResetConfirmValues = z.infer<typeof resetConfirmSchema>
+export type QuickAddValues = z.infer<typeof quickAddSchema>
