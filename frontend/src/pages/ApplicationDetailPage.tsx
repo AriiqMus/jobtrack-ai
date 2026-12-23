@@ -7,13 +7,17 @@
  * notice) carries over.
  */
 import { Link, useLocation, useParams } from 'react-router'
+import { toListItem } from '@/api/applications'
 import { ApiError } from '@/api/errors'
 import { DetailHeader } from '@/components/application-detail/DetailHeader'
 import { DetailSections } from '@/components/application-detail/DetailSections'
+import { DetailStatusMenu } from '@/components/application-detail/DetailStatusMenu'
 import { StatusHistory } from '@/components/application-detail/StatusHistory'
 import { LoadError } from '@/components/applications/LoadError'
+import { MoveErrorBanner } from '@/components/applications/MoveErrorBanner'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useApplication } from '@/hooks/useApplication'
+import { useMoveApplication, usePendingMoveIds } from '@/hooks/useMoveApplication'
 import { backTarget } from '@/lib/backTarget'
 
 export function ApplicationDetailPage() {
@@ -22,8 +26,15 @@ export function ApplicationDetailPage() {
 }
 
 function DetailView({ id }: { id: string }) {
-  const query = useApplication(id)
+  const { move, error: moveError, dismissError } = useMoveApplication()
+  // A move that found the application gone: show not-found at once, and stop the detail query
+  // in this same render, or it would rebuild its removed cache entry and fetch again.
+  const gone = moveError?.notFound === true
+  const query = useApplication(id, { enabled: !gone })
   const location = useLocation()
+  const statusSaving = usePendingMoveIds().has(id)
+
+  if (gone) return <NotFound />
 
   if (query.isPending) return <DetailSkeleton />
 
@@ -44,7 +55,19 @@ function DetailView({ id }: { id: string }) {
   const app = query.data
   return (
     <main className="space-y-6 p-4 md:p-8">
-      <DetailHeader app={app} back={backTarget(location.state)} actions={null} />
+      <DetailHeader
+        app={app}
+        back={backTarget(location.state)}
+        actions={
+          <DetailStatusMenu
+            app={app}
+            disabled={false}
+            saving={statusSaving}
+            onMove={(to) => move(toListItem(app), to)}
+          />
+        }
+      />
+      {moveError && <MoveErrorBanner error={moveError} onDismiss={dismissError} />}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
         <div className="min-w-0 space-y-4">
           <DetailSections app={app} onAdd={() => {}} />

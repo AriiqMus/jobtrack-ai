@@ -32,8 +32,16 @@ const MOVE_KEY = [...BOARD_CHANGE_KEY, 'move'] as const
 
 const NOT_FOUND_MESSAGE = 'This application no longer exists.'
 
-/** What the error banner shows: "Couldn't move {company} to {to}. {message}" */
-export type MoveError = { company: string; to: ApplicationStatus; message: string }
+/**
+ * What the error banner shows: "Couldn't move {company} to {to}. {message}". notFound says the
+ * application is gone (a 404), so the detail page can show "This application doesn't exist".
+ */
+export type MoveError = {
+  company: string
+  to: ApplicationStatus
+  message: string
+  notFound: boolean
+}
 
 type MoveVariables = { card: ApplicationListItem; to: ApplicationStatus }
 
@@ -69,7 +77,12 @@ export function useMoveApplication() {
       }
       setFailed({
         cardId: card.id,
-        error: { company: card.company, to, message: notFound ? NOT_FOUND_MESSAGE : err.message },
+        error: {
+          company: card.company,
+          to,
+          message: notFound ? NOT_FOUND_MESSAGE : err.message,
+          notFound,
+        },
       })
     },
 

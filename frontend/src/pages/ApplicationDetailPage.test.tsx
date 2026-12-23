@@ -3,7 +3,8 @@ import { http, HttpResponse } from 'msw'
 import { useNavigate } from 'react-router'
 import { applicationKeys } from '@/api/queryKeys'
 import { setToken } from '@/api/token'
-import type { Application } from '@/api/types'
+import { toListItem } from '@/api/applications'
+import type { Application, ApplicationListItem } from '@/api/types'
 import App from '@/App'
 import {
   ann,
@@ -333,5 +334,149 @@ describe('Back', () => {
 
     await user.click(await screen.findByRole('link', { name: '← Back to board' }))
     expect(location()).toBe('/applications')
+  })
+})
+
+describe('status menu', () => {
+  /**
+   * Ann at `app`'s page, opened directly (no board cached), with a fake status endpoint that
+   * answers like the real one: the full application, a new history entry on top and
+   * date_applied filled on Applied. hold() keeps the POST open; fail(code) makes it fail.
+   */
+  function renderWithStatusApi(app: Application) {
+    const calls = { gets: 0, posts: 0 }
+    let gate: Promise<void> | null = null
+    let failCode: number | null = null
+    setToken('t-ann')
+    server.use(
+      meHandler({ 't-ann': ann }),
+      http.get(apiUrl('/applications/:id'), () => {
+        calls.gets++
+        return HttpResponse.json({ data: app })
+      }),
+      http.post(apiUrl('/applications/:id/status'), async ({ request }) => {
+        calls.posts++
+        if (gate) await gate
+        if (failCode === 404) {
+          return HttpResponse.json(
+            { error: { code: 'not_found', message: 'Not found.' } },
+            { status: 404 },
+          )
+        }
+        if (failCode) {
+          return HttpResponse.json(
+            { error: { code: 'server_error', message: 'Something broke.' } },
+            { status: failCode },
+          )
+        }
+        const { status } = (await request.json()) as { status: Application['status'] }
+        const updated: Application = {
+          ...app,
+          status,
+          date_applied: app.date_applied ?? (status === 'Applied' ? '2026-12-23' : null),
+          status_history: [
+            {
+              id: 99,
+              from_status: app.status,
+              to_status: status,
+              changed_at: '2026-12-23T04:00:00Z',
+            },
+            ...(app.status_history ?? []),
+          ],
+        }
+        return HttpResponse.json({ data: updated })
+      }),
+    )
+    const rendered = renderWithProviders(<App />, { route: `/applications/${app.id}` })
+    return {
+      ...rendered,
+      calls,
+      hold() {
+        const d = deferred<void>()
+        gate = d.promise
+        return d
+      },
+      fail(code: number) {
+        failCode = code
+      },
+    }
+  }
+
+  const saved = () =>
+    makeDetail({ company: 'Grab', job_title: 'Designer', status: 'Saved', date_applied: null })
+
+  it('changes status with no board cached, and updates the history from the response', async () => {
+    const { user, calls, queryClient } = renderWithStatusApi(saved())
+    expect(queryClient.getQueryData(applicationKeys.board)).toBeUndefined()
+
+    await user.click(await screen.findByRole('button', { name: 'Status: Saved' }))
+    expect(screen.queryByRole('menuitem', { name: 'Move to Saved' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('menuitem', { name: 'Move to Applied' }))
+
+    expect(await screen.findByRole('button', { name: 'Status: Applied' })).toBeInTheDocument()
+    const history = screen.getByRole('region', { name: 'Status history' })
+    expect(
+      within(within(history).getAllByRole('listitem')[0]).getByText('Applied'),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/ · Applied 23 Dec 2026$/)).toBeInTheDocument() // the meta line
+    expect(calls.posts).toBe(1)
+    expect(calls.gets).toBe(1) // the page load only: the response was written in
+  })
+
+  it('is disabled while saving', async () => {
+    const { user, hold } = renderWithStatusApi(saved())
+    const gate = hold()
+
+    await user.click(await screen.findByRole('button', { name: 'Status: Saved' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Move to Offer' }))
+
+    expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled()
+
+    gate.resolve()
+    expect(await screen.findByRole('button', { name: 'Status: Offer' })).toBeEnabled()
+  })
+
+  it('shows the move banner and keeps the old status on failure', async () => {
+    const { user, fail } = renderWithStatusApi(saved())
+    fail(500)
+
+    await user.click(await screen.findByRole('button', { name: 'Status: Saved' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Move to Offer' }))
+
+    expect(
+      await screen.findByText("Couldn't move Grab to Offer. Something broke."),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Status: Saved' })).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByText(/Couldn't move/)).not.toBeInTheDocument()
+  })
+
+  it("shows that the application doesn't exist after a 404", async () => {
+    const { user, fail, calls } = renderWithStatusApi(saved())
+    fail(404)
+
+    await user.click(await screen.findByRole('button', { name: 'Status: Saved' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Move to Offer' }))
+
+    expect(
+      await screen.findByRole('heading', { name: "This application doesn't exist" }),
+    ).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(calls.gets).toBe(1) // no refetch of an application that's gone
+  })
+
+  it('moves the card on a cached board too', async () => {
+    const app = saved()
+    const { user, queryClient } = renderWithStatusApi(app)
+    queryClient.setQueryData(applicationKeys.board, [toListItem(app)])
+
+    await user.click(await screen.findByRole('button', { name: 'Status: Saved' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Move to Applied' }))
+
+    await screen.findByRole('button', { name: 'Status: Applied' })
+    const board = queryClient.getQueryData<ApplicationListItem[]>(applicationKeys.board)
+    expect(board?.[0]).toMatchObject({ status: 'Applied', date_applied: '2026-12-23' })
+    expect(board?.[0]).not.toHaveProperty('status_history') // stored as a list item
   })
 })

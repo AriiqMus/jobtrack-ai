@@ -196,6 +196,7 @@ it('puts a failed card back and reports the error', async () => {
     company: 'Maybank',
     to: 'Interview',
     message: 'Something broke.',
+    notFound: false,
   })
 
   act(() => result.current.mover.dismissError())
@@ -260,6 +261,7 @@ it('removes a card that no longer exists', async () => {
   expect(current(card.id)).toBeUndefined()
   expect(current(other.id)).toBeDefined()
   expect(result.current.mover.error?.message).toBe('This application no longer exists.')
+  expect(result.current.mover.error?.notFound).toBe(true)
 })
 
 it('sends nothing when moving to the same status', () => {
