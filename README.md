@@ -128,7 +128,7 @@ Open the app at **http://localhost:5173**, not `127.0.0.1:5173`. The API only ac
 | `/login`, `/register` | logged out only | Log in; create an account |
 | `/reset-password` | anyone | Request a reset link; from the emailed link, choose a new password |
 | `/dashboard`, `/applications`, `/resumes`, `/matcher`, `/reminders`, `/settings` | logged in only | Sidebar pages. All except the dashboard and applications say "coming soon" for now |
-| `/applications/:id` | logged in only | One application ("coming soon" for now) |
+| `/applications/:id` | logged in only | One application: read it, edit it, change its status, delete it (see below) |
 
 How it handles login ([ADR 0008](docs/decisions/0008-token-in-localstorage.md)):
 
@@ -162,9 +162,21 @@ Walk through it locally, with the API and `npm run dev` running:
   | `page` | 1, 2, … | 1 |
 
   Invalid values are ignored rather than sent to the API. Changing the page adds a Back step; changing a filter, the search or the sort replaces it and returns to page 1. **Clear filters** keeps the sort.
-- **Quick-add:** **Add application** in the header (status Saved), or **+ Add** under a column (that column's status), asks for the company, job title and status. The rest is filled in on the application's own page later.
+- **Quick-add:** **Add application** in the header (status Saved), or **+ Add** under a column (that column's status), asks for the company, job title and status. **Add** stays where you are; **Add and fill in details** opens the new application's page straight in its edit form.
 
 Filters and search are on the table only for now.
+
+### Application page
+
+`/applications/:id` is built for reading before an interview: view first, then **Edit**.
+
+- **View:** the interview time (in your timezone, marked "(past)" once it has passed), notes, details (salary, job link, date applied) and the job description, which folds behind **Show more** when it's over 600 characters or 8 lines. A missing interview time, notes or job description shows a **+ Add …** prompt that opens the form at that field; other empty fields are hidden. Job links open in a new tab, and only `http(s)` links are clickable. All text is shown as text, never as HTML.
+- **Status history:** newest first, with the time spent in each status ("3 days so far" for the current one). Its dates are when each change was **recorded** in JobTrack, which can differ from when it really happened (a backdated date applied doesn't change the history).
+- **Status menu:** the badge in the header is a menu, **Move to …**. It works when the page was opened directly, and keeps a loaded board in step. The history and "Applied {date}" update from the server's answer.
+- **Edit:** one form for every field except status, in the page's order, checked against the API's limits. **Save** sends only the fields you changed; a cleared field is saved as empty. A half-typed date or interview time shows "Enter a complete date" / "Enter a complete date and time" instead of saving. The interview time is typed in your timezone and sent with its offset.
+- **Unsaved changes:** with changes not yet saved, Cancel, any link, browser Back and **Log out** ask "Discard your changes?" first, and closing or reloading the tab shows the browser's own prompt. Nothing asks once the form is saved or unchanged. If your session ends while you edit, you go straight to the login page.
+- **Delete:** **⋯ → Delete** asks first (it also deletes the history), then returns you to where you came from. If it fails, the dialog stays open with the reason and you can try again.
+- **Back:** "← Back to board", or "← Back to table" with the exact filters, sort and page you opened it from. Opened directly (a bookmark or a pasted link), it goes to the board.
 
 The seeder (`php artisan db:seed`) creates `test@example.com` with the password `password`.
 
