@@ -111,6 +111,11 @@ class ApplicationFactory extends Factory
             $application->interview_at = $now->addDays(fake()->numberBetween(1, 14))->setTime(2, 0);
         }
 
+        // The row exists from its first step and last changed at its latest one, so
+        // demo data reads consistently and lists by updated_at have a real order.
+        // (Set explicitly, Eloquent keeps updated_at instead of stamping now.)
+        $application->created_at = Carbon::instance($times[0]);
+        $application->updated_at = Carbon::instance($times[count($times) - 1]);
         $application->saveQuietly();
 
         $from = null;

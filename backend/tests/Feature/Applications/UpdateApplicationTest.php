@@ -123,3 +123,11 @@ it("answers an invalid body for another user's application with the same 404 as 
 
     expect($forSomeoneElses)->toBe($forUnknown);
 });
+
+it('rejects a date_applied before 1900 on edit', function () {
+    $application = ownApplication();
+
+    patchJson("/api/v1/applications/{$application->id}", ['date_applied' => '0000-01-01'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrorFor('date_applied', 'error.fields');
+});

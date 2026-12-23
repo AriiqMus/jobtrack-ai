@@ -187,6 +187,9 @@ it('rejects bad parameters', function (string $field, string $value) {
     'per_page 0' => ['per_page', '0'],
     'per_page 101' => ['per_page', '101'],
     'date_from not a date' => ['date_from', 'yesterday'],
+    // Postgres has no year 0: without a floor this reached the query and was a 500.
+    'date_from in year 0' => ['date_from', '0000-01-01'],
+    'date_to in year 0' => ['date_to', '0000-01-01'],
     'search too long' => ['search', str_repeat('a', 101)],
 ]);
 

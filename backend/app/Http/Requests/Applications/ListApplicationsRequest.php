@@ -30,8 +30,9 @@ class ListApplicationsRequest extends FormRequest
             'status' => ['nullable', Rule::enum(ApplicationStatus::class)],
             'source' => ['nullable', Rule::enum(ApplicationSource::class)],
             'search' => ['nullable', 'string', 'max:100'],
-            'date_from' => ['nullable', 'date_format:Y-m-d'],
-            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
+            // 1900 floor: Postgres has no year 0, so 0000-01-01 would otherwise be a 500.
+            'date_from' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:1900-01-01'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:1900-01-01', 'after_or_equal:date_from'],
             // Only these exact values, so the column used for sorting is never client text.
             'ordering' => ['nullable', Rule::in(self::orderingValues())],
             'page' => ['nullable', 'integer', 'min:1'],

@@ -60,6 +60,16 @@ it('dates the Applied history row on a given date_applied', function () {
         ->and($application->date_applied->toDateString())->toBe('2026-11-03');
 });
 
+it('dates a factory application from its first to its last history row', function (ApplicationStatus $status) {
+    // Otherwise demo data says "created today" beside "Saved 5 weeks ago", and every
+    // seeded row shares one updated_at, so the default list order means nothing.
+    $application = Application::factory()->withStatus($status)->create()->fresh();
+    $times = $application->statusHistory->map(fn (StatusHistory $row) => $row->changed_at->getTimestamp());
+
+    expect($application->created_at->getTimestamp())->toBe($times->min())
+        ->and($application->updated_at->getTimestamp())->toBe($times->max());
+})->with([ApplicationStatus::Saved, ApplicationStatus::Offer]);
+
 it('stores interview_at in UTC', function () {
     $application = Application::factory()->create(['interview_at' => '2027-01-05T10:00:00+08:00']);
 

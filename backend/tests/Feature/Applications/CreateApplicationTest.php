@@ -146,3 +146,12 @@ it('rejects an interview time without a timezone offset', function () {
         ->assertCreated()
         ->assertJsonPath('data.interview_at', '2027-01-05T02:00:00+00:00');
 });
+
+it('rejects a date_applied before 1900 instead of failing in the database', function () {
+    // Postgres has no year 0, so this used to reach the insert and be a 500.
+    signInForCreate();
+
+    postJson('/api/v1/applications', newApplication(['date_applied' => '0000-01-01']))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrorFor('date_applied', 'error.fields');
+});

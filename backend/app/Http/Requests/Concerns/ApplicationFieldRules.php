@@ -25,7 +25,8 @@ trait ApplicationFieldRules
             'source' => ['nullable', Rule::enum(ApplicationSource::class)],
             'salary_min' => ['nullable', 'integer', 'between:0,1000000'],
             'salary_max' => ['nullable', 'integer', 'between:0,1000000'],
-            'date_applied' => ['nullable', 'date_format:Y-m-d'],
+            // The floor keeps typos like 0000-01-01 (Postgres has no year 0) a 422, not a 500.
+            'date_applied' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:1900-01-01'],
             // Must end in Z or an offset like +08:00. A bare "2027-01-05T10:00" (what a plain
             // datetime-local input sends) would otherwise be read as UTC: 8 hours off in Malaysia.
             'interview_at' => ['nullable', 'date', 'regex:/(Z|[+-]\d{2}:\d{2})$/'],
