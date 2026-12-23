@@ -17,22 +17,27 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { hasFilters, useApplicationsTable, useTableParams } from '@/hooks/useApplicationsTable'
+import { useSearchDraft } from '@/hooks/useSearchDraft'
+import type { TableParams } from '@/lib/applicationFilters'
 import { formatDate, formatDateOnly } from '@/lib/dates'
 import { cn } from '@/lib/utils'
 import { EmptyState } from './EmptyState'
 import { LoadError } from './LoadError'
 import { SortHeader } from './SortHeader'
 import { StatusBadge } from './StatusBadge'
+import { TableFilters } from './TableFilters'
 import { TablePager } from './TablePager'
 
 const EMPTY = '—'
 
 export function ApplicationsTable({ onAdd }: { onAdd: () => void }) {
   const [params, update] = useTableParams()
-  const { data, error, isPending, isPlaceholderData, refetch } = useApplicationsTable(params)
-  const navigate = useNavigate()
+  const search = useSearchDraft(params.search, update)
 
-  const clearFilters = () =>
+  // Both Clear filters buttons (the filter bar's and "No matches") come here. The pending
+  // search write is dropped first, so it can't bring the search back afterwards. The sort stays.
+  const clearFilters = () => {
+    search.clear()
     update({
       search: undefined,
       status: undefined,
@@ -40,6 +45,30 @@ export function ApplicationsTable({ onAdd }: { onAdd: () => void }) {
       date_from: undefined,
       date_to: undefined,
     })
+  }
+
+  return (
+    <div className="space-y-4">
+      <TableFilters params={params} update={update} search={search} onClear={clearFilters} />
+      <TableBodyFor params={params} update={update} onAdd={onAdd} onClear={clearFilters} />
+    </div>
+  )
+}
+
+/** Exactly one of: skeleton rows, an error card, an empty state, or the table with its pager. */
+function TableBodyFor({
+  params,
+  update,
+  onAdd,
+  onClear,
+}: {
+  params: TableParams
+  update: (next: Partial<TableParams>) => void
+  onAdd: () => void
+  onClear: () => void
+}) {
+  const { data, error, isPending, isPlaceholderData, refetch } = useApplicationsTable(params)
+  const navigate = useNavigate()
 
   // A click on the company link is the link's alone: Ctrl-click and middle-click then only
   // open a new tab, and this tab stays where it is.
@@ -64,7 +93,7 @@ export function ApplicationsTable({ onAdd }: { onAdd: () => void }) {
 
   if (meta.total === 0) {
     return hasFilters(params) ? (
-      <EmptyState kind="no-matches" onClear={clearFilters} />
+      <EmptyState kind="no-matches" onClear={onClear} />
     ) : (
       <EmptyState kind="none" onAdd={onAdd} />
     )

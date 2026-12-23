@@ -6,7 +6,7 @@
  * useApplicationsTable: one page of applications for those params, from the server.
  */
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useCallback, useMemo } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import { useSearchParams } from 'react-router'
 import { listApplications } from '@/api/applications'
 import type { ApiError } from '@/api/errors'
@@ -26,6 +26,10 @@ export const TABLE_PAGE_SIZE = 20
  * runs, not as they were when the component last rendered, so a delayed write (the search box's
  * 300 ms pause) can't undo a change made in the meantime. A key set to undefined is removed.
  *
+ * React Router's functional setSearchParams(fn) can't give us that: it calls fn with the
+ * params of the render that created the setter, so a setter held by a timer is out of date.
+ * `latest` holds the current params instead, refreshed after every render.
+ *
  * History: a change of the page alone adds an entry, so Back returns to the previous page.
  * Any other change (sort, filters, search) replaces the current entry and goes back to page 1,
  * so Back doesn't step through every keystroke.
@@ -33,21 +37,22 @@ export const TABLE_PAGE_SIZE = 20
 export function useTableParams(): [TableParams, (next: Partial<TableParams>) => void] {
   const [searchParams, setSearchParams] = useSearchParams()
   const params = useMemo(() => parseTableParams(searchParams), [searchParams])
+  const latest = useRef(searchParams)
+  useLayoutEffect(() => {
+    latest.current = searchParams
+  }, [searchParams])
 
   const update = useCallback(
     (next: Partial<TableParams>) => {
       const pageOnly = Object.keys(next).length === 1 && 'page' in next
-      setSearchParams(
-        (current) => {
-          const merged = { ...parseTableParams(current), ...next }
-          return toSearchParams({
-            ...merged,
-            ordering: merged.ordering ?? DEFAULT_ORDERING,
-            page: pageOnly ? (next.page ?? 1) : 1,
-          })
-        },
-        { replace: !pageOnly },
-      )
+      const merged = { ...parseTableParams(latest.current), ...next }
+      const nextParams = toSearchParams({
+        ...merged,
+        ordering: merged.ordering ?? DEFAULT_ORDERING,
+        page: pageOnly ? (next.page ?? 1) : 1,
+      })
+      latest.current = nextParams // a second update before the re-render builds on this one
+      setSearchParams(nextParams, { replace: !pageOnly })
     },
     [setSearchParams],
   )

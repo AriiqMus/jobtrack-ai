@@ -210,7 +210,9 @@ it('shows No matches when filters in the URL find nothing', async () => {
 
   expect(await screen.findByText('No matches')).toBeInTheDocument()
 
-  await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+  // The empty state's own button (the filter bar above it has one too).
+  const clears = screen.getAllByRole('button', { name: 'Clear filters' })
+  await user.click(clears[clears.length - 1])
   await waitFor(() => expect(location()).toBe('/applications?view=table'))
 })
 
