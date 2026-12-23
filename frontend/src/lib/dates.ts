@@ -33,3 +33,12 @@ export function formatDateTime(iso: string): string {
     hour12: true,
   }).format(new Date(iso))
 }
+
+/** Formats a timestamp as the time of day in the browser's timezone, e.g. "2:49 pm". */
+export function formatTime(iso: string): string {
+  return new Intl.DateTimeFormat('en-MY', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  }).format(new Date(iso))
+}

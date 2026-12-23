@@ -9,12 +9,13 @@
  * The hook never navigates: callers decide where to go after login or logout.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import * as authApi from '@/api/auth'
 import type { LoginInput, RegisterInput } from '@/api/auth'
 import { ApiError } from '@/api/errors'
 import { clearToken, getToken, setToken, subscribeToken } from '@/api/token'
 import type { AuthResponse, User } from '@/api/types'
+import { pruneDrafts } from '@/lib/drafts'
 
 export const ME_QUERY_KEY = ['me'] as const
 
@@ -40,6 +41,13 @@ export function useAuth() {
   })
 
   const status = statusOf(token, me.data, me.error)
+  const userId = status === 'authenticated' ? me.data?.id : undefined
+
+  // Edit drafts left by anyone else on this tab are deleted as soon as the user is known, so
+  // a different user never sees them (spec D15b).
+  useEffect(() => {
+    if (userId) pruneDrafts(userId)
+  }, [userId])
 
   /** Login and register both end the same way: remember the user, then the token. */
   const startSession = useCallback(

@@ -5,9 +5,13 @@
  * Save sends only the changed fields (toChanges). Nothing changed means no request at all.
  * A half-typed date or interview time is caught first: the browser reports its value as '',
  * exactly like an emptied field, so only the input's validity.badInput can tell them apart.
+ *
+ * While editing, the changes are also kept in a draft (useEditDraft, spec D15b), so a session
+ * that ends mid-edit doesn't lose them. Every way of closing the form on purpose (Save, Discard,
+ * the application gone) clears the draft and tells the hook not to write on unmount.
  */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { ApiError } from '@/api/errors'
 import type { Application } from '@/api/types'
@@ -23,6 +27,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { useEditDraft, type HalfTypedField } from '@/hooks/useEditDraft'
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
 import { useUpdateApplication } from '@/hooks/useUpdateApplication'
 import {
@@ -41,6 +46,8 @@ const NONE = 'none' // Radix Select can't hold '', so "None" has a value of its 
 
 export function EditForm({
   app,
+  userId,
+  restore,
   focusField,
   onDone,
   onGone,
@@ -48,13 +55,16 @@ export function EditForm({
   onSavingChange,
 }: {
   app: Application
+  /** Whose draft this is; without one, no draft is kept. */
+  userId?: string
+  /** A draft's fields, applied on top of `app` as unsaved changes (Restore). */
+  restore?: Partial<ApplicationFormValues>
   focusField?: AddableField
   onDone: () => void
   onGone: () => void
   onDirtyChange?: (dirty: boolean) => void
   onSavingChange?: (saving: boolean) => void
 }) {
-  const update = useUpdateApplication(app.id, { onGone })
   // The baseline is the application as it was when Edit was pressed.
   const [original] = useState(() => toFormValues(app))
   const form = useForm<ApplicationFormValues>({
@@ -63,18 +73,58 @@ export function EditForm({
   })
   const { errors, isDirty, isSubmitting } = form.formState
 
+  // The two inputs whose half-typed state only the element itself knows. Their refs keep the
+  // last element, so the draft written on unmount can still read its validity.
+  const dateInput = useRef<HTMLInputElement | null>(null)
+  const interviewInput = useRef<HTMLInputElement | null>(null)
+  const badInputFields = useCallback(() => {
+    const fields = new Set<HalfTypedField>()
+    if (interviewInput.current?.validity.badInput) fields.add('interview_at')
+    if (dateInput.current?.validity.badInput) fields.add('date_applied')
+    return fields
+  }, [])
+  const draft = useEditDraft({
+    userId,
+    applicationId: app.id,
+    original,
+    getValues: form.getValues,
+    badInputFields,
+  })
+  /** The form closes on purpose: no draft now, and none written as it unmounts. */
+  const dropDraft = useCallback(() => {
+    draft.discard()
+    draft.markLeaving()
+  }, [draft])
+  useEffect(() => {
+    // Every value change, typed or set (Select, Restore), schedules a draft write.
+    return form.subscribe({ formState: { values: true }, callback: () => draft.scheduleWrite() })
+  }, [form, draft])
+
+  const update = useUpdateApplication(app.id, {
+    onGone: () => {
+      dropDraft() // the application is gone; its draft could never be saved
+      onGone()
+    },
+  })
+
   // Leaving with unsaved changes asks first (D15). The guard stays on while a save is in
   // flight; a successful save resets the form to clean before it closes.
   const label = `${app.company}, ${app.job_title}`
-  const { blocker } = useUnsavedChangesGuard({ active: isDirty, label })
+  const { blocker } = useUnsavedChangesGuard({ active: isDirty, label, onDiscard: dropDraft })
   const [askingToCancel, setAskingToCancel] = useState(false)
   const blocked = blocker.state === 'blocked'
   const [formError, setFormError] = useState<string | null>(null)
   const [zone] = useState(() => timezoneLabel(new Date()))
 
-  // The two inputs whose half-typed state only the element itself knows.
-  const dateInput = useRef<HTMLInputElement | null>(null)
-  const interviewInput = useRef<HTMLInputElement | null>(null)
+  // Restore: the draft's fields become unsaved changes on top of the latest data.
+  const [restored] = useState(restore)
+  useEffect(() => {
+    if (!restored) return
+    for (const name of FORM_FIELDS) {
+      const value = restored[name]
+      if (typeof value === 'string') form.setValue(name, value, { shouldDirty: true })
+    }
+  }, [restored, form])
 
   useEffect(() => {
     if (focusField) form.setFocus(focusField)
@@ -85,12 +135,14 @@ export function EditForm({
   async function save(values: ApplicationFormValues) {
     const changes = toChanges(original, values)
     if (Object.keys(changes).length === 0) {
+      dropDraft()
       onDone()
       return
     }
     setFormError(null)
     try {
       const saved = await update.mutateAsync(changes)
+      dropDraft()
       form.reset(toFormValues(saved)) // clean again, so nothing asks about unsaved changes
       onDone()
     } catch (error) {
@@ -114,6 +166,7 @@ export function EditForm({
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    draft.writeNow() // a 401 answer ends the session before any later write could happen
     let halfTyped = false
     if (interviewInput.current?.validity.badInput) {
       form.setError('interview_at', { message: 'Enter a complete date and time' })
@@ -147,7 +200,7 @@ export function EditForm({
             {...interviewField}
             ref={(el) => {
               interviewField.ref(el)
-              interviewInput.current = el
+              if (el) interviewInput.current = el
             }}
           />
           <FieldDescription>In your timezone ({zone}). Leave empty if none.</FieldDescription>
@@ -231,7 +284,7 @@ export function EditForm({
             {...dateField}
             ref={(el) => {
               dateField.ref(el)
-              dateInput.current = el
+              if (el) dateInput.current = el
             }}
           />
           <FieldError errors={[errors.date_applied]} />
@@ -276,6 +329,7 @@ export function EditForm({
         label={label}
         onKeep={() => (blocked ? blocker.reset?.() : setAskingToCancel(false))}
         onDiscard={() => {
+          dropDraft()
           if (blocked) {
             blocker.proceed?.()
           } else {

@@ -9,6 +9,10 @@
  * Edit mode (D14) is page state, not part of the URL. It opens from Edit, from a "+ Add …"
  * prompt (focused on that field) or from `state.edit` (quick-add's "Add and fill in details"),
  * a flag used once and then cleared, keeping `from` so Back still knows where to go.
+ *
+ * A draft left by a session that ended mid-edit (D15b) is offered at the top: Restore opens
+ * the form with it, Discard deletes it. Until then Edit and the "+ Add …" prompts wait, so
+ * the draft can't be silently replaced by a fresh edit.
  */
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
@@ -21,6 +25,7 @@ import { DeleteApplicationDialog } from '@/components/application-detail/DeleteA
 import { DetailHeader } from '@/components/application-detail/DetailHeader'
 import { DetailSections, type AddableField } from '@/components/application-detail/DetailSections'
 import { DetailStatusMenu } from '@/components/application-detail/DetailStatusMenu'
+import { DraftNotice } from '@/components/application-detail/DraftNotice'
 import { EditForm } from '@/components/application-detail/EditForm'
 import { StatusHistory } from '@/components/application-detail/StatusHistory'
 import { LoadError } from '@/components/applications/LoadError'
@@ -34,9 +39,12 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useApplication } from '@/hooks/useApplication'
+import { useAuth } from '@/hooks/useAuth'
 import { useDeleteApplication } from '@/hooks/useDeleteApplication'
 import { useMoveApplication, usePendingMoveIds } from '@/hooks/useMoveApplication'
+import type { ApplicationFormValues } from '@/lib/applicationForm'
 import { backTarget, type DetailState } from '@/lib/backTarget'
+import { clearDraft, readDraft } from '@/lib/drafts'
 
 export function ApplicationDetailPage() {
   const { id = '' } = useParams()
@@ -59,15 +67,29 @@ function DetailView({ id }: { id: string }) {
   const statusSaving = usePendingMoveIds().has(id)
   const back = backTarget(location.state)
 
+  const userId = useAuth().user?.id
+  const [draft, setDraft] = useState(() => (userId ? readDraft(userId, id) : null))
+  const discardDraft = () => {
+    if (userId) clearDraft(userId, id)
+    setDraft(null)
+  }
+
   const [deleteOpen, setDeleteOpen] = useState(false)
-  const remove = useDeleteApplication(id, { onDeleted: () => setDeleted(true) })
+  const remove = useDeleteApplication(id, {
+    onDeleted: () => {
+      setDeleted(true)
+      discardDraft() // nothing left to restore it into
+    },
+  })
   const confirmDelete = () =>
     remove.mutate(undefined, { onSuccess: () => void navigate(back.to, { replace: true }) })
 
-  // null in view mode; in edit mode, the field to focus (if a "+ Add …" prompt opened it).
-  const [editing, setEditing] = useState<{ focus?: AddableField } | null>(() =>
-    (location.state as DetailState | null)?.edit ? {} : null,
-  )
+  // null in view mode; in edit mode, the field to focus (if a "+ Add …" prompt opened it) or
+  // the draft being restored.
+  const [editing, setEditing] = useState<{
+    focus?: AddableField
+    restore?: Partial<ApplicationFormValues>
+  } | null>(() => ((location.state as DetailState | null)?.edit ? {} : null))
 
   // Use the edit flag once: a refresh then shows the view, and `from` stays for Back.
   useEffect(() => {
@@ -127,7 +149,11 @@ function DetailView({ id }: { id: string }) {
               onMove={(to) => move(toListItem(app), to)}
             />
             {editing === null && (
-              <Button variant="outline" disabled={statusSaving} onClick={() => setEditing({})}>
+              <Button
+                variant="outline"
+                disabled={statusSaving || draft !== null}
+                onClick={() => setEditing({})}
+              >
                 Edit
               </Button>
             )}
@@ -156,6 +182,16 @@ function DetailView({ id }: { id: string }) {
           Status isn't edited here. Use the status menu after saving.
         </p>
       )}
+      {draft && editing === null && (
+        <DraftNotice
+          savedAt={draft.savedAt}
+          onRestore={() => {
+            setEditing({ restore: draft.changes })
+            setDraft(null)
+          }}
+          onDiscard={discardDraft}
+        />
+      )}
       {moveError && <MoveErrorBanner error={moveError} onDismiss={dismissError} />}
       <DeleteApplicationDialog
         open={deleteOpen}
@@ -173,12 +209,18 @@ function DetailView({ id }: { id: string }) {
           {editing ? (
             <EditForm
               app={app}
+              userId={userId}
+              restore={editing.restore}
               focusField={editing.focus}
               onDone={() => setEditing(null)}
               onGone={() => setSavedGone(true)}
             />
           ) : (
-            <DetailSections app={app} onAdd={(field) => setEditing({ focus: field })} />
+            <DetailSections
+              app={app}
+              onAdd={(field) => setEditing({ focus: field })}
+              addDisabled={draft !== null}
+            />
           )}
         </div>
         <aside>
