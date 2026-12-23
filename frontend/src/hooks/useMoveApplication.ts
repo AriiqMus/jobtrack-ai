@@ -38,7 +38,9 @@ type MoveVariables = { card: ApplicationListItem; to: ApplicationStatus }
 
 export function useMoveApplication() {
   const qc = useQueryClient()
-  const [error, setError] = useState<MoveError | null>(null)
+  // The banner's error, and which card it's about: moving that card again clears it, so a
+  // retry that works doesn't leave "Couldn't move…" on screen.
+  const [failed, setFailed] = useState<{ cardId: string; error: MoveError } | null>(null)
 
   const mutation = useMutation<
     Application,
@@ -63,10 +65,9 @@ export function useMoveApplication() {
       } else if (context) {
         updateCard(qc, card.id, { status: context.previous })
       }
-      setError({
-        company: card.company,
-        to,
-        message: notFound ? NOT_FOUND_MESSAGE : err.message,
+      setFailed({
+        cardId: card.id,
+        error: { company: card.company, to, message: notFound ? NOT_FOUND_MESSAGE : err.message },
       })
     },
 
@@ -83,14 +84,15 @@ export function useMoveApplication() {
   const move = useCallback(
     (card: ApplicationListItem, to: ApplicationStatus) => {
       if (to === card.status) return
+      setFailed((current) => (current?.cardId === card.id ? null : current))
       mutate({ card, to })
     },
     [mutate],
   )
 
-  const dismissError = useCallback(() => setError(null), [])
+  const dismissError = useCallback(() => setFailed(null), [])
 
-  return { move, error, dismissError }
+  return { move, error: failed?.error ?? null, dismissError }
 }
 
 /** Ids of the cards whose status change is still saving. A pending card is locked. */

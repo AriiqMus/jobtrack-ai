@@ -81,6 +81,9 @@ function fakeApi(initial: ApplicationListItem[]) {
     fail(id: string, code: number) {
       failures.set(id, code)
     },
+    succeed(id: string) {
+      failures.delete(id)
+    },
     holdNextGet() {
       const gate = deferred<void>()
       getGate = gate.promise
@@ -154,6 +157,27 @@ it('puts a failed card back and reports the error', async () => {
   })
 
   act(() => result.current.mover.dismissError())
+  expect(result.current.mover.error).toBeNull()
+})
+
+it('clears the error when the same card is moved again, not when another card moves', async () => {
+  const a = makeApplication({ company: 'Card A', status: 'Applied' })
+  const b = makeApplication({ company: 'Card B', status: 'Saved' })
+  const api = fakeApi([a, b])
+  api.fail(a.id, 500)
+  const { result, card: current } = renderMover([a, b])
+
+  act(() => result.current.mover.move(a, 'Interview'))
+  await waitFor(() => expect(result.current.mover.error?.company).toBe('Card A'))
+
+  act(() => result.current.mover.move(b, 'Applied'))
+  await waitFor(() => expect(current(b.id)?.date_applied).toBe(TODAY))
+  expect(result.current.mover.error?.company).toBe('Card A') // still about A, still true
+
+  api.succeed(a.id)
+  act(() => result.current.mover.move(current(a.id)!, 'Interview')) // the retry
+  expect(result.current.mover.error).toBeNull()
+  await waitFor(() => expect(current(a.id)?.status).toBe('Interview'))
   expect(result.current.mover.error).toBeNull()
 })
 
