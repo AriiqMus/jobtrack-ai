@@ -84,7 +84,8 @@ export function ApplicationCard({
 export function ApplicationCardPreview({ card }: { card: ApplicationListItem }) {
   const detail = detailOf(card)
   return (
-    <div className="w-64 cursor-grabbing rounded-lg border bg-card p-3 shadow-lg">
+    // DragOverlay sizes its wrapper to the card being dragged; w-full keeps the preview that size.
+    <div className="w-full cursor-grabbing rounded-lg border bg-card p-3 shadow-lg">
       <p className="font-medium break-words">{card.company}</p>
       <p className="text-sm break-words text-muted-foreground">{card.job_title}</p>
       {detail && <p className="mt-1 text-xs text-muted-foreground">{detail}</p>}

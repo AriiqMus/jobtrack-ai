@@ -33,7 +33,7 @@ import { useMoveApplication, usePendingMoveIds } from '@/hooks/useMoveApplicatio
 import { STATUSES } from '@/lib/applicationStatus'
 import { ApplicationCardPreview } from './ApplicationCard'
 import { BoardColumn } from './BoardColumn'
-import { columnCoordinates, toMove } from './dragEnd'
+import { boardCollision, columnCoordinates, toMove } from './dragEnd'
 import { EmptyState } from './EmptyState'
 import { LoadError } from './LoadError'
 import { MoveErrorBanner } from './MoveErrorBanner'
@@ -115,6 +115,7 @@ export function Board({ onAdd }: { onAdd: (status: ApplicationStatus) => void })
           </p>
           <DndContext
             sensors={sensors}
+            collisionDetection={boardCollision}
             accessibility={{ announcements, screenReaderInstructions: INSTRUCTIONS }}
             onDragStart={onDragStart}
             onDragEnd={onDragEnd}

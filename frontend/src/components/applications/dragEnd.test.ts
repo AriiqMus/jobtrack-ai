@@ -1,6 +1,6 @@
-import type { ClientRect, SensorContext } from '@dnd-kit/core'
+import type { ClientRect, DroppableContainer, SensorContext, UniqueIdentifier } from '@dnd-kit/core'
 import { makeApplication } from '@/test/fixtures'
-import { adjacentStatus, columnCoordinates, toMove } from './dragEnd'
+import { adjacentStatus, boardCollision, columnCoordinates, toMove } from './dragEnd'
 
 const card = makeApplication({ status: 'Applied' })
 const cardsById = new Map([[card.id, card]])
@@ -74,5 +74,49 @@ describe('columnCoordinates', () => {
 
   it("uses the card's own column when it isn't over one yet", () => {
     expect(press('ArrowRight', context(null, 'Saved'))).toEqual({ x: 220, y: 150 })
+  })
+})
+
+describe('boardCollision', () => {
+  // Columns laid out as on the real board: 153 px wide, 12 px apart.
+  const rect = (left: number): ClientRect => ({
+    left,
+    top: 100,
+    width: 153,
+    height: 600,
+    right: left + 153,
+    bottom: 700,
+  })
+  const droppableRects = new Map<UniqueIdentifier, ClientRect>([
+    ['Saved', rect(272)],
+    ['Applied', rect(437)],
+    ['Interview', rect(601)],
+  ])
+  const droppableContainers = [...droppableRects.keys()].map(
+    (id) => ({ id }) as unknown as DroppableContainer,
+  )
+  // A dragged card that overlaps Interview more than Applied.
+  const collisionRect = { left: 482, top: 150, width: 256, height: 60, right: 738, bottom: 210 }
+  const args = { active: { id: 'card' }, collisionRect, droppableRects, droppableContainers }
+  const firstId = (collisions: { id: UniqueIdentifier }[]) => collisions[0]?.id
+
+  it('uses the column under the pointer for a mouse or touch drag', () => {
+    const collisions = boardCollision({ ...args, pointerCoordinates: { x: 513, y: 160 } } as never)
+    expect(firstId(collisions)).toBe('Applied')
+  })
+
+  it('falls back to the most overlapped column without a pointer (keyboard)', () => {
+    const collisions = boardCollision({ ...args, pointerCoordinates: null } as never)
+    expect(firstId(collisions)).toBe('Interview')
+  })
+
+  it('finds nothing when the pointer is between columns and the card overlaps none', () => {
+    const away = { left: 2000, top: 150, width: 137, height: 60, right: 2137, bottom: 210 }
+    const collisions = boardCollision({
+      ...args,
+      collisionRect: away,
+      pointerCoordinates: { x: 595, y: 160 },
+    } as never)
+    expect(collisions).toEqual([])
   })
 })

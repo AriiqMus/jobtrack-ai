@@ -2,7 +2,13 @@
  * The board's drag-and-drop decisions, as plain functions so they can be tested without a
  * browser (jsdom has no layout, so real drags can't run in tests).
  */
-import type { KeyboardCoordinateGetter, UniqueIdentifier } from '@dnd-kit/core'
+import {
+  type CollisionDetection,
+  type KeyboardCoordinateGetter,
+  pointerWithin,
+  rectIntersection,
+  type UniqueIdentifier,
+} from '@dnd-kit/core'
 import type { ApplicationListItem, ApplicationStatus } from '@/api/types'
 import { isStatus, STATUSES } from '@/lib/applicationStatus'
 
@@ -47,4 +53,15 @@ export const columnCoordinates: KeyboardCoordinateGetter = (
 
   const cardWidth = context.collisionRect?.width ?? 0
   return { x: rect.left + (rect.width - cardWidth) / 2, y: currentCoordinates.y }
+}
+
+/**
+ * Which column a dragged card is over. With a mouse or a finger, it's the column under the
+ * pointer, which is where the person is looking. A keyboard drag has no pointer, so it falls
+ * back to the column the card overlaps most (columnCoordinates has centred it in one), as it
+ * does when the pointer is in a gap between columns.
+ */
+export const boardCollision: CollisionDetection = (args) => {
+  const underPointer = pointerWithin(args)
+  return underPointer.length > 0 ? underPointer : rectIntersection(args)
 }
