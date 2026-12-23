@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { formatDate, formatDateOnly } from './dates'
+import { formatDate, formatDateOnly, formatDateTime } from './dates'
 
 describe('date formatting', () => {
   // vi.stubEnv sets process.env.TZ, which Node applies to dates straight away.
@@ -16,5 +16,12 @@ describe('date formatting', () => {
   it('formats a timestamp as a date', () => {
     vi.stubEnv('TZ', 'Asia/Kuala_Lumpur')
     expect(formatDate('2026-12-20T03:00:00+00:00')).toBe('20 Dec 2026')
+  })
+
+  it('formats a timestamp as a date and time in the browser timezone', () => {
+    vi.stubEnv('TZ', 'Asia/Kuala_Lumpur')
+    expect(formatDateTime('2027-01-05T02:00:00Z')).toBe('Tue, 5 Jan 2027, 10:00 am')
+    vi.stubEnv('TZ', 'Europe/London')
+    expect(formatDateTime('2027-01-05T02:00:00Z')).toBe('Tue, 5 Jan 2027, 2:00 am')
   })
 })

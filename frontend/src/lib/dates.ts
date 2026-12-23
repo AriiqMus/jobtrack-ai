@@ -22,3 +22,14 @@ export function formatDateOnly(ymd: string): string {
 export function formatDate(iso: string): string {
   return new Intl.DateTimeFormat('en-MY', DATE_OPTIONS).format(new Date(iso))
 }
+
+/** Formats a timestamp as day, date and time in the browser's timezone, e.g. "Tue, 5 Jan 2027, 10:00 am". */
+export function formatDateTime(iso: string): string {
+  return new Intl.DateTimeFormat('en-MY', {
+    weekday: 'short',
+    ...DATE_OPTIONS,
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  }).format(new Date(iso))
+}
