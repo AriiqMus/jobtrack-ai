@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\ApplicationController;
+use App\Http\Controllers\Api\V1\ApplicationStatusController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\MeController;
@@ -31,5 +32,9 @@ Route::prefix('v1')->group(function () {
         Route::apiResource('applications', ApplicationController::class)
             ->only(['store', 'show', 'update', 'destroy'])
             ->whereUuid('application');
+        // The only way to change a status, so every change is recorded in status_history.
+        Route::post('/applications/{application}/status', ApplicationStatusController::class)
+            ->whereUuid('application')
+            ->name('applications.status');
     });
 });
