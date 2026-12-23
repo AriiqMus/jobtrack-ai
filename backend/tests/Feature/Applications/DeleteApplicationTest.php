@@ -5,6 +5,7 @@ use App\Models\Application;
 use App\Models\StatusHistory;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 
 use function Pest\Laravel\deleteJson;
@@ -33,4 +34,14 @@ it("does not delete another user's application", function () {
     deleteJson("/api/v1/applications/{$someoneElses->id}")->assertNotFound();
 
     expect(Application::whereKey($someoneElses->id)->exists())->toBeTrue();
+});
+
+it("returns the same 404 for another user's application and an unknown id", function () {
+    $someoneElses = Application::factory()->create();
+    Sanctum::actingAs(User::factory()->create());
+
+    $notFound = ['error' => ['code' => 'not_found', 'message' => 'Not found.']];
+
+    expect(deleteJson("/api/v1/applications/{$someoneElses->id}")->assertNotFound()->json())->toBe($notFound)
+        ->and(deleteJson('/api/v1/applications/'.Str::uuid())->assertNotFound()->json())->toBe($notFound);
 });
