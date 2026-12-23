@@ -35,6 +35,8 @@ export function DetailSections({
     </Button>
   )
 
+  // "Now" for the (past) mark, read once when the view mounts.
+  const [now] = useState(() => Date.now())
   const salary = formatSalary(app.salary_min, app.salary_max)
   const hasDetails = salary !== null || app.job_url || app.date_applied
 
@@ -44,7 +46,7 @@ export function DetailSections({
         <Section id="interview" title="Interview">
           <p>
             <time dateTime={app.interview_at}>{formatDateTime(app.interview_at)}</time>
-            {new Date(app.interview_at).getTime() < Date.now() && (
+            {new Date(app.interview_at).getTime() < now && (
               <span className="ml-2 text-sm text-muted-foreground">(past)</span>
             )}
           </p>

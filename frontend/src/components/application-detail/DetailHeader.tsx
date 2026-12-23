@@ -5,16 +5,19 @@ import { formatDateOnly } from '@/lib/dates'
 
 /**
  * The top of the detail page (spec D8): the Back link, "{company}, {job title}", a meta line of
- * location · source · "Applied {date}" (only the parts that are set), and the actions.
+ * location · source · "Applied {date}" (only the parts that are set), and the actions. In edit
+ * mode the title reads "Editing {company}, {job title}" (the approved mockup).
  */
 export function DetailHeader({
   app,
   back,
   actions,
+  editing = false,
 }: {
   app: Application
   back: { to: string; label: string }
   actions: ReactNode
+  editing?: boolean
 }) {
   const meta = [
     app.location,
@@ -35,6 +38,7 @@ export function DetailHeader({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <h1 className="text-2xl font-semibold break-words">
+            {editing && 'Editing '}
             {app.company}, {app.job_title}
           </h1>
           {meta && <p className="text-sm text-muted-foreground">{meta}</p>}

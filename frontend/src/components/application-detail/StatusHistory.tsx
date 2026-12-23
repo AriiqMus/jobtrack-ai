@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { StatusHistoryItem } from '@/api/types'
 import { StatusBadge } from '@/components/applications/StatusBadge'
 import { formatDate } from '@/lib/dates'
@@ -9,7 +10,9 @@ import { stageDurations } from '@/lib/stageDurations'
  * the box says so.
  */
 export function StatusHistory({ history }: { history: StatusHistoryItem[] }) {
-  const rows = stageDurations(history, new Date())
+  // "Now" is read once, when the box mounts, so a re-render doesn't shift the durations.
+  const [now] = useState(() => new Date())
+  const rows = stageDurations(history, now)
 
   return (
     <section aria-labelledby="status-history" className="space-y-3 rounded-lg border p-4">
