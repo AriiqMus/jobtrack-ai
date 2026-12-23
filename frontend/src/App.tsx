@@ -16,6 +16,7 @@ import { GuestOnly } from '@/components/auth/GuestOnly'
 import { RequireAuth } from '@/components/auth/RequireAuth'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { AuthLayout } from '@/components/layout/AuthLayout'
+import { ApplicationsPage } from '@/pages/ApplicationsPage'
 import { ComingSoonPage } from '@/pages/ComingSoonPage'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { LoginPage } from '@/pages/LoginPage'
@@ -41,7 +42,12 @@ function App() {
         <Route element={<RequireAuth />}>
           <Route element={<AppLayout />}>
             <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/applications" element={<ComingSoonPage title="Applications" />} />
+            <Route path="/applications" element={<ApplicationsPage />} />
+            {/* The detail page arrives with spec B. */}
+            <Route
+              path="/applications/:id"
+              element={<ComingSoonPage title="Application details" />}
+            />
             <Route path="/resumes" element={<ComingSoonPage title="Resumes" />} />
             <Route path="/matcher" element={<ComingSoonPage title="Job Matcher" />} />
             <Route path="/reminders" element={<ComingSoonPage title="Reminders" />} />
