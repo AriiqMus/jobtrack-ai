@@ -12,10 +12,12 @@
  */
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
+import { MoreHorizontal } from 'lucide-react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { toListItem } from '@/api/applications'
 import { ApiError } from '@/api/errors'
 import { applicationKeys } from '@/api/queryKeys'
+import { DeleteApplicationDialog } from '@/components/application-detail/DeleteApplicationDialog'
 import { DetailHeader } from '@/components/application-detail/DetailHeader'
 import { DetailSections, type AddableField } from '@/components/application-detail/DetailSections'
 import { DetailStatusMenu } from '@/components/application-detail/DetailStatusMenu'
@@ -24,8 +26,15 @@ import { StatusHistory } from '@/components/application-detail/StatusHistory'
 import { LoadError } from '@/components/applications/LoadError'
 import { MoveErrorBanner } from '@/components/applications/MoveErrorBanner'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useApplication } from '@/hooks/useApplication'
+import { useDeleteApplication } from '@/hooks/useDeleteApplication'
 import { useMoveApplication, usePendingMoveIds } from '@/hooks/useMoveApplication'
 import { backTarget, type DetailState } from '@/lib/backTarget'
 
@@ -43,8 +52,17 @@ function DetailView({ id }: { id: string }) {
   // detail query in this same render, or it would fetch the gone application again.
   const [savedGone, setSavedGone] = useState(false)
   const gone = savedGone || moveError?.notFound === true
-  const query = useApplication(id, { enabled: !gone })
+  // Deleted here: the query stops at once and the page keeps showing the application until
+  // the navigation away, with no refetch, skeleton or "doesn't exist" in between.
+  const [deleted, setDeleted] = useState(false)
+  const query = useApplication(id, { enabled: !gone && !deleted })
   const statusSaving = usePendingMoveIds().has(id)
+  const back = backTarget(location.state)
+
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const remove = useDeleteApplication(id, { onDeleted: () => setDeleted(true) })
+  const confirmDelete = () =>
+    remove.mutate(undefined, { onSuccess: () => void navigate(back.to, { replace: true }) })
 
   // null in view mode; in edit mode, the field to focus (if a "+ Add …" prompt opened it).
   const [editing, setEditing] = useState<{ focus?: AddableField } | null>(() =>
@@ -61,15 +79,16 @@ function DetailView({ id }: { id: string }) {
     })
   }, [location, navigate])
 
-  // A Save that found the application gone keeps its cached detail until the page closes
-  // (removing it now would only make the query rebuild it), then drops it.
-  const savedGoneRef = useRef(false)
+  // After a delete, or a Save that found the application gone, the cached detail stays until
+  // the page closes (removing it now would make the page flash or the query rebuild it), and
+  // is dropped then.
+  const dropOnClose = useRef(false)
   useEffect(() => {
-    savedGoneRef.current = savedGone
-  }, [savedGone])
+    dropOnClose.current = savedGone || deleted
+  }, [savedGone, deleted])
   useEffect(
     () => () => {
-      if (savedGoneRef.current) qc.removeQueries({ queryKey: applicationKeys.detail(id) })
+      if (dropOnClose.current) qc.removeQueries({ queryKey: applicationKeys.detail(id) })
     },
     [qc, id],
   )
@@ -97,7 +116,7 @@ function DetailView({ id }: { id: string }) {
     <main className="space-y-6 p-4 md:p-8">
       <DetailHeader
         app={app}
-        back={backTarget(location.state)}
+        back={back}
         editing={editing !== null}
         actions={
           <>
@@ -112,6 +131,23 @@ function DetailView({ id }: { id: string }) {
                 Edit
               </Button>
             )}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="More actions"
+                  disabled={editing !== null}
+                >
+                  <MoreHorizontal aria-hidden />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem variant="destructive" onSelect={() => setDeleteOpen(true)}>
+                  Delete
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </>
         }
       />
@@ -121,6 +157,17 @@ function DetailView({ id }: { id: string }) {
         </p>
       )}
       {moveError && <MoveErrorBanner error={moveError} onDismiss={dismissError} />}
+      <DeleteApplicationDialog
+        open={deleteOpen}
+        onOpenChange={(open) => {
+          setDeleteOpen(open)
+          if (!open) remove.reset() // a closed dialog forgets its last error
+        }}
+        label={`${app.company}, ${app.job_title}`}
+        deleting={remove.isPending || deleted}
+        error={remove.error?.message ?? null}
+        onConfirm={confirmDelete}
+      />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
         <div className="min-w-0 space-y-4">
           {editing ? (

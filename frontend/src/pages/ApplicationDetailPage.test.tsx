@@ -480,3 +480,188 @@ describe('status menu', () => {
     expect(board?.[0]).not.toHaveProperty('status_history') // stored as a list item
   })
 })
+
+describe('delete', () => {
+  const TABLE = '/applications?view=table&status=Saved'
+  const grabApp = () =>
+    makeDetail({ company: 'Grab', job_title: 'Backend Engineer', status: 'Saved' })
+
+  /**
+   * Ann at Grab's page, opened from the filtered table (or `route`), with a fake API:
+   * GET /applications lists Grab, GET /applications/:id counts calls, DELETE answers each
+   * status in `deleteStatuses` in turn (204 once they run out); holdDelete() keeps it open.
+   */
+  function renderDeletable(app: Application, deleteStatuses: number[] = []) {
+    const calls = { gets: 0, deletes: 0 }
+    let gate: Promise<void> | null = null
+    setToken('t-ann')
+    server.use(
+      meHandler({ 't-ann': ann }),
+      applicationsHandler([toListItem(app)]),
+      http.get(apiUrl('/applications/:id'), () => {
+        calls.gets++
+        return HttpResponse.json({ data: app })
+      }),
+      http.delete(apiUrl('/applications/:id'), async () => {
+        calls.deletes++
+        if (gate) await gate
+        const status = deleteStatuses.shift() ?? 204
+        if (status === 204) return new HttpResponse(null, { status: 204 })
+        return HttpResponse.json(
+          status === 404
+            ? { error: { code: 'not_found', message: 'Not found.' } }
+            : { error: { code: 'server_error', message: 'Something broke.' } },
+          { status },
+        )
+      }),
+    )
+    function BackProbe() {
+      const navigate = useNavigate()
+      return <button onClick={() => void navigate(-1)}>browser back</button>
+    }
+    const rendered = renderWithProviders(
+      <>
+        <App />
+        <BackProbe />
+      </>,
+      { route: TABLE },
+    )
+    return {
+      ...rendered,
+      calls,
+      holdDelete() {
+        const d = deferred<void>()
+        gate = d.promise
+        return d
+      },
+    }
+  }
+
+  /** Opens Grab from the table, then its Delete dialog. */
+  async function openDeleteDialog(user: ReturnType<typeof renderWithProviders>['user']) {
+    await user.click(await screen.findByText('Backend Engineer')) // the table row
+    await user.click(await screen.findByRole('button', { name: 'More actions' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    return screen.getByRole('alertdialog', { name: 'Delete Grab, Backend Engineer?' })
+  }
+
+  it('asks before deleting; Cancel keeps it', async () => {
+    const { user, calls } = renderDeletable(grabApp())
+
+    const dialog = await openDeleteDialog(user)
+
+    expect(
+      within(dialog).getByText("This also deletes its status history. You can't undo this."),
+    ).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Grab, Backend Engineer')
+    expect(calls.deletes).toBe(0)
+  })
+
+  it('is unavailable in edit mode', async () => {
+    const { user } = renderDeletable(grabApp())
+    await user.click(await screen.findByText('Backend Engineer'))
+
+    await user.click(await screen.findByRole('button', { name: 'Edit' }))
+
+    expect(screen.getByRole('button', { name: 'More actions' })).toBeDisabled()
+  })
+
+  it('after confirming, returns to the Back target and replaces the history entry', async () => {
+    const { user } = renderDeletable(grabApp())
+    const dialog = await openDeleteDialog(user)
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(location()).toBe(TABLE))
+    await user.click(screen.getByRole('button', { name: 'browser back' }))
+    await waitFor(() => expect(location()).toBe(TABLE)) // the table entry before it, not the page
+  })
+
+  it('removes the card from the cached board and invalidates the table', async () => {
+    const app = grabApp()
+    const { user, queryClient } = renderDeletable(app)
+    const dialog = await openDeleteDialog(user)
+    queryClient.setQueryData(applicationKeys.board, [toListItem(app)])
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(queryClient.getQueryData(applicationKeys.board)).toEqual([]))
+    await waitFor(() => expect(location()).toBe(TABLE))
+  })
+
+  it('never refetches the deleted application or flashes a loading or missing state', async () => {
+    const { user, calls } = renderDeletable(grabApp())
+    const dialog = await openDeleteDialog(user)
+    const seen: string[] = []
+    const observer = new MutationObserver(() => {
+      if (screen.queryByRole('status', { name: 'Loading application' })) seen.push('skeleton')
+      if (screen.queryByText("This application doesn't exist")) seen.push('missing')
+    })
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(location()).toBe(TABLE))
+    await screen.findByRole('link', { name: 'Grab' }) // the table has loaded
+    observer.disconnect()
+
+    expect(seen).toEqual([])
+    expect(calls.gets).toBe(1) // the page load only
+  })
+
+  it('removes the cached detail once the page has closed', async () => {
+    const app = grabApp()
+    const { user, queryClient } = renderDeletable(app)
+    const dialog = await openDeleteDialog(user)
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(location()).toBe(TABLE))
+    expect(queryClient.getQueryData(applicationKeys.detail(app.id))).toBeUndefined()
+  })
+
+  it('treats a 404 as deleted', async () => {
+    const app = grabApp()
+    const { user, queryClient } = renderDeletable(app, [404])
+    const dialog = await openDeleteDialog(user)
+    queryClient.setQueryData(applicationKeys.board, [toListItem(app)])
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(location()).toBe(TABLE))
+    expect(queryClient.getQueryData(applicationKeys.board)).toEqual([])
+  })
+
+  it('shows Deleting… and disables the button while deleting', async () => {
+    const { user, holdDelete } = renderDeletable(grabApp())
+    const gate = holdDelete()
+    const dialog = await openDeleteDialog(user)
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+    expect(await within(dialog).findByRole('button', { name: 'Deleting…' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    gate.resolve()
+    await waitFor(() => expect(location()).toBe(TABLE))
+  })
+
+  it('keeps the dialog open with the error when delete fails, and lets you try again', async () => {
+    const app = grabApp()
+    const { user, calls, queryClient } = renderDeletable(app, [500])
+    const dialog = await openDeleteDialog(user)
+    queryClient.setQueryData(applicationKeys.board, [toListItem(app)])
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+    expect(await within(dialog).findByText('Something broke.')).toBeInTheDocument()
+    expect(screen.getByRole('alertdialog')).toBe(dialog)
+    expect(location()).toBe(`/applications/${app.id}`)
+    expect(queryClient.getQueryData(applicationKeys.board)).toHaveLength(1) // nothing removed
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(location()).toBe(TABLE))
+    expect(calls.deletes).toBe(2)
+  })
+})
