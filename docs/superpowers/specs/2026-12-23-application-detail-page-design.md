@@ -1,6 +1,6 @@
 # Feature 6: Application detail page — design
 
-Date: 2026-12-23 · Status: Draft, for review · Spec reference: *JobTrack AI — Project Documentation*, M2, FR-05, FR-06, FR-08, US-04, §10, Week 4 (part B). Follows spec A, `2026-12-23-applications-page-design.md`.
+Date: 2026-12-23 · Status: Draft, for review · Spec reference: *JobTrack AI — Project Documentation*, M2, FR-05, FR-08, US-04, §10, Week 4 (part B). Follows spec A, `2026-12-23-applications-page-design.md`.
 
 ## Objective and the problem it solves
 
@@ -83,7 +83,7 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
    - It uses `useMoveApplication().move`.
    - Its `onSuccess` also writes the response into the detail cache, so the history updates from the server's answer (`setQueryData(detail(id), app)`).
    - It still updates the board card when the board is cached; the `boardCache` helpers already do nothing when it isn't. That's why it works on a page opened directly.
-   - The badge here isn't optimistic: the menu shows "Saving…" and is disabled until the server answers. A failure shows the existing move banner on this page.
+   - The badge here isn't optimistic: the menu shows "Saving…" and is disabled until the server answers. **Edit** is disabled too until then, so the form never starts from a status that's about to change. A failure shows the existing move banner on this page.
    - A 404 removes the card from the board and the detail query, so the page shows "doesn't exist".
 6. **Save** (user point 7):
    - The form compares its values with a snapshot of the application taken when Edit opened. It sends only the fields that differ. An emptied optional field is sent as `null`. Strings are trimmed before the comparison.
@@ -143,9 +143,10 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
     | Job description | max 20,000 |
 
     - **Salary range:** maximum below minimum shows "The maximum salary must be at least the minimum salary." under the maximum, the server's own wording.
-    - **Status isn't in the form.** The status menu is disabled while editing (user point 6), with a line: "Status isn't edited here. Use the status menu after saving."
+    - **Status isn't in the form.** The status menu is disabled while editing (user point 6), with a line: "Status isn't edited here. Use the status menu after saving." The "⋯" menu (Delete) is disabled while editing too: delete is a view-mode action.
 12. **Interview time** (user point 7):
     - It's entered and shown in the browser's timezone, with the hint "In your timezone (GMT+08:00)", the offset worked out by `Intl`.
+    - Opening the form converts the stored time to the browser's local `YYYY-MM-DDTHH:mm` for the input.
     - On save, the local value is converted to ISO 8601 with that moment's own offset (so a DST zone gets the right one), e.g. `2027-01-05T10:00:00+08:00`.
     - Clearing it sends `null`.
 13. **Buttons:** a sticky bar with "● Unsaved changes" (when dirty), **Cancel** and **Save**. While saving, Save reads "Saving…" and is disabled, and the guard below doesn't block the navigation that follows a successful save.
@@ -166,7 +167,8 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
     - With no `state.from` (opened directly, a bookmark, a new tab), it goes to `/applications`, the board.
     - Delete returns to the same place.
 17. **Quick-add** (user point 1):
-    - The dialog's buttons become **Cancel**, **Add and fill in details** and **Add**, with Add as the primary (it's Enter's default).
+    - The dialog's buttons become **Cancel**, **Add and fill in details** and **Add**, with Add as the primary.
+    - **Only Add is a submit button** (`type="submit"`), so Enter always means Add. In a form, Enter fires the *first* submit button, so "Add and fill in details" is `type="button"` and calls the same `handleSubmit` with a "then open it" flag.
     - **"Add and fill in details"** creates the application exactly like Add (same validation, same cache updates and refresh rule). It also puts the response into the detail cache, so there's no second request. Then it closes the dialog and navigates to `/applications/{id}` with `state: { edit: true, from: current location }`.
     - Both buttons are disabled while saving, so one submit sends one POST.
 
@@ -209,7 +211,7 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
 - **Status menu:**
   - works with no board cached;
   - the history updates from the server's response;
-  - disabled while saving and in edit mode;
+  - disabled while saving and in edit mode, and Edit is disabled while a status change saves;
   - a failure shows the banner and keeps the old status;
   - a 404 shows "doesn't exist";
   - a cached board card moves too.
@@ -229,6 +231,7 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
   - `beforeunload` is prevented only when dirty;
   - no prompt after a successful save.
 - **Delete:**
+  - unavailable in edit mode;
   - confirm first; Cancel keeps it;
   - after confirming: navigates to the Back target with `replace`;
   - the card leaves the cached board;
@@ -242,6 +245,7 @@ Vitest covers each behaviour in "Tests", and CI stays green (oxlint, Prettier, `
   - the label matches.
 - **Quick-add:**
   - "Add and fill in details" sends one POST, lands in edit mode on the new application without a GET, and Back returns to where the dialog was opened;
+  - Enter in the dialog means Add, not "Add and fill in details";
   - a refresh after that shows the view, not edit mode;
   - Add still stays on the page;
   - double submit still sends one POST.
