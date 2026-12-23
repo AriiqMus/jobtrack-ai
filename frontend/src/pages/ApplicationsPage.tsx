@@ -4,6 +4,7 @@
  */
 import { useSearchParams } from 'react-router'
 import type { ApplicationStatus } from '@/api/types'
+import { ApplicationsTable } from '@/components/applications/ApplicationsTable'
 import { Board } from '@/components/applications/Board'
 import { ViewTabs } from '@/components/applications/ViewTabs'
 import { Button } from '@/components/ui/button'
@@ -24,7 +25,11 @@ export function ApplicationsPage() {
 
       <ViewTabs view={view} />
 
-      {view === 'board' && <Board onAdd={openQuickAdd} />}
+      {view === 'board' ? (
+        <Board onAdd={openQuickAdd} />
+      ) : (
+        <ApplicationsTable onAdd={() => openQuickAdd('Saved')} />
+      )}
     </main>
   )
 }
