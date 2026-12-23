@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
+import { useLocation, useNavigate } from 'react-router'
 import type { ApplicationStatus } from '@/api/types'
 import { FormAlert } from '@/components/auth/FormAlert'
 import { Button } from '@/components/ui/button'
@@ -23,6 +24,7 @@ import {
 } from '@/components/ui/select'
 import { useCreateApplication } from '@/hooks/useCreateApplication'
 import { STATUSES } from '@/lib/applicationStatus'
+import { fromHere, type DetailState } from '@/lib/backTarget'
 import { applyApiErrors } from '@/lib/forms'
 import { quickAddSchema, type QuickAddValues } from '@/lib/schemas'
 
@@ -30,7 +32,7 @@ const FIELDS = ['company', 'job_title', 'status'] as const
 
 /**
  * Quick-add (US-02): company, job title and status, nothing else. The rest of an application
- * is filled in on its detail page.
+ * is filled in on its detail page: "Add and fill in details" opens it there in edit mode.
  */
 export function QuickAddDialog({
   open,
@@ -64,6 +66,8 @@ function QuickAddForm({
   onDone: () => void
 }) {
   const create = useCreateApplication()
+  const navigate = useNavigate()
+  const location = useLocation()
   const form = useForm({
     resolver: zodResolver(quickAddSchema),
     defaultValues: { company: '', job_title: '', status: defaultStatus },
@@ -73,18 +77,26 @@ function QuickAddForm({
   const { errors, isSubmitting } = form.formState
   const [formError, setFormError] = useState<string | null>(null)
 
-  async function onSubmit(values: QuickAddValues) {
+  /**
+   * Add stays where you are. With `open` ("Add and fill in details"), the new application's
+   * page opens in edit mode; its detail is already cached, and Back returns here.
+   */
+  async function save(values: QuickAddValues, { open }: { open: boolean }) {
     setFormError(null)
     try {
-      await create.mutateAsync(values)
+      const app = await create.mutateAsync(values)
       onDone()
+      if (open) {
+        const state: DetailState = { ...fromHere(location), edit: true }
+        void navigate(`/applications/${app.id}`, { state })
+      }
     } catch (error) {
       setFormError(applyApiErrors(form, error, FIELDS))
     }
   }
 
   return (
-    <form noValidate onSubmit={form.handleSubmit(onSubmit)}>
+    <form noValidate onSubmit={form.handleSubmit((values) => save(values, { open: false }))}>
       <FieldGroup>
         <Field data-invalid={!!errors.company}>
           <FieldLabel htmlFor="quick-add-company">Company</FieldLabel>
@@ -141,6 +153,15 @@ function QuickAddForm({
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onDone}>
             Cancel
+          </Button>
+          {/* type="button": Enter in a field means Add, the form's only submit button. */}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isSubmitting}
+            onClick={form.handleSubmit((values) => save(values, { open: true }))}
+          >
+            Add and fill in details
           </Button>
           <Button type="submit" disabled={isSubmitting}>
             {isSubmitting ? 'Adding…' : 'Add'}
