@@ -1,10 +1,11 @@
-// Renders a component the way the app does: inside a TanStack Query client and a router.
+// Renders a component the way the app does: inside a TanStack Query client and a data router
+// (one catch-all route, as in main.tsx), so hooks such as useBlocker work in tests too.
 // Each call gets a fresh QueryClient, so no cached data leaks from one test to the next.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, type RenderResult } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import type { ReactElement } from 'react'
-import { MemoryRouter, useLocation } from 'react-router'
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router'
 
 type Options = {
   /** The URL the app starts at, e.g. '/login' or '/applications?view=table'. Default '/'. */
@@ -28,12 +29,24 @@ export function renderWithProviders(
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
 
+  const router = createMemoryRouter(
+    [
+      {
+        path: '*',
+        element: (
+          <>
+            {ui}
+            <LocationDisplay />
+          </>
+        ),
+      },
+    ],
+    { initialEntries: [{ ...splitRoute(route), state }] },
+  )
+
   const result = render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[{ ...splitRoute(route), state }]}>
-        {ui}
-        <LocationDisplay />
-      </MemoryRouter>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   )
 

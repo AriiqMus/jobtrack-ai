@@ -1,6 +1,7 @@
 /**
- * The route table (spec §10). Providers (router, query cache) live in main.tsx, so tests can
- * render <App/> inside their own.
+ * The route table (spec §10). Providers (the data router and the query cache) live in main.tsx,
+ * so tests can render <App/> inside their own. These <Routes> are descendant routes of the
+ * router's single catch-all route: they match exactly as they did under <BrowserRouter>.
  *
  *   /                 → /dashboard or /login, depending on whether a token is stored
  *   /login, /register → only for guests (GuestOnly)
