@@ -1,5 +1,7 @@
 import { useDroppable } from '@dnd-kit/core'
+import { Plus } from 'lucide-react'
 import type { ApplicationListItem, ApplicationStatus } from '@/api/types'
+import { Button } from '@/components/ui/button'
 import { STATUS_STYLES } from '@/lib/applicationStatus'
 import { cn } from '@/lib/utils'
 import { ApplicationCard } from './ApplicationCard'
@@ -14,12 +16,14 @@ export function BoardColumn({
   pendingIds,
   onMove,
   onOpen,
+  onAdd,
 }: {
   status: ApplicationStatus
   cards: ApplicationListItem[]
   pendingIds: Set<string>
   onMove: (card: ApplicationListItem, to: ApplicationStatus) => void
   onOpen: (card: ApplicationListItem) => void
+  onAdd: () => void
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: status })
 
@@ -46,6 +50,16 @@ export function BoardColumn({
           onOpen={() => onOpen(card)}
         />
       ))}
+      <Button
+        variant="ghost"
+        size="sm"
+        className="justify-start text-muted-foreground"
+        aria-label={`Add to ${status}`}
+        onClick={onAdd}
+      >
+        <Plus aria-hidden />
+        Add
+      </Button>
     </section>
   )
 }

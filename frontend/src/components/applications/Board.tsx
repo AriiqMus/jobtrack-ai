@@ -129,6 +129,7 @@ export function Board({ onAdd }: { onAdd: (status: ApplicationStatus) => void })
                   pendingIds={pendingIds}
                   onMove={move}
                   onOpen={open}
+                  onAdd={() => onAdd(status)}
                 />
               ))}
             </div>
