@@ -21,6 +21,30 @@ function unreadablePdfFrom(callable $callback): UnreadablePdf
     throw new RuntimeException('Expected UnreadablePdf, but nothing was thrown.');
 }
 
+/** A tiny one-page PDF whose compressed page text expands to about $megabytes MB. */
+function pdfExpandingTo(int $megabytes): string
+{
+    $line = "BT /F1 12 Tf 50 700 Td (Platypus Cloud Platform engineer resume text) Tj ET\n";
+    $stream = (string) gzcompress(str_repeat($line, intdiv($megabytes * 1024 * 1024, strlen($line))), 9);
+
+    $objects = [
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+        '<< /Filter /FlateDecode /Length '.strlen($stream)." >>\nstream\n".$stream."\nendstream",
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    ];
+
+    $pdf = "%PDF-1.4\n";
+    $table = "0000000000 65535 f \n";
+    foreach ($objects as $index => $object) {
+        $table .= sprintf("%010d 00000 n \n", strlen($pdf));
+        $pdf .= ($index + 1)." 0 obj\n".$object."\nendobj\n";
+    }
+
+    return $pdf."xref\n0 6\n".$table."trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n".strlen($pdf)."\n%%EOF\n";
+}
+
 it('extracts the text of a normal resume', function () {
     $text = (new PdfTextExtractor)->extract(fixture('pdfs/normal.pdf'));
 
@@ -41,6 +65,34 @@ it('refuses a PDF it cannot use, with the reason', function (string $file, Unrea
     'locked' => ['locked.pdf', UnreadablePdfReason::Locked],
     'damaged' => ['damaged.pdf', UnreadablePdfReason::Damaged],
 ]);
+
+it('accepts a resume with a large photo', function () {
+    expect((new PdfTextExtractor)->extract(fixture('pdfs/photo-resume.pdf')))->toContain('Platypus Cloud Platform');
+});
+
+it('refuses a full-page 300 dpi scan as too little text, not damaged', function () {
+    $e = unreadablePdfFrom(fn () => (new PdfTextExtractor)->extract(fixture('pdfs/scan-300dpi.pdf')));
+
+    expect($e->reason)->toBe(UnreadablePdfReason::TooLittleText);
+});
+
+it('stops expanding a small PDF that holds a huge amount of text', function () {
+    $path = (string) tempnam(sys_get_temp_dir(), 'pdf');
+    // The parser silences PHP's "insufficient memory" warning at the limit, but Pest would still show it.
+    set_error_handler(fn () => true, E_WARNING);
+
+    try {
+        file_put_contents($path, pdfExpandingTo(megabytes: 6));
+
+        expect(filesize($path))->toBeLessThan(100 * 1024);
+
+        // Without the limit this is over 3.6 million characters.
+        expect(strlen((new PdfTextExtractor)->extract($path)))->toBeLessThan(2 * 1024 * 1024);
+    } finally {
+        restore_error_handler();
+        unlink($path);
+    }
+});
 
 it('tells the user what to do about each reason', function () {
     expect(UnreadablePdfReason::Locked->message())

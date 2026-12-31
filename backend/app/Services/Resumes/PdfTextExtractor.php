@@ -15,17 +15,23 @@ final class PdfTextExtractor
     /** Fewer than this after cleaning means a scan or a nearly empty file. */
     public const MIN_LETTERS_AND_DIGITS = 200;
 
-    /** The most bytes one compressed stream may expand to, so a crafted PDF can't use up PHP's memory. */
-    public const DECODE_MEMORY_LIMIT = 16 * 1024 * 1024;
+    /**
+     * The most bytes one compressed part of the PDF may expand to; the parser cuts off the rest.
+     * Text needs many times its own size in memory, so a crafted PDF could otherwise use up
+     * PHP's 128 MB in Docker. Measured in tests/Fixtures/pdfs/README.md.
+     */
+    public const DECODE_MEMORY_LIMIT = 2 * 1024 * 1024;
 
     /**
+     * @param  int|null  $decodeMemoryLimit  In bytes; only for measuring and testing other limits
+     *
      * @throws UnreadablePdf
      */
-    public function extract(string $path): string
+    public function extract(string $path, ?int $decodeMemoryLimit = null): string
     {
         $config = new Config;
         $config->setRetainImageContent(false);
-        $config->setDecodeMemoryLimit(self::DECODE_MEMORY_LIMIT);
+        $config->setDecodeMemoryLimit($decodeMemoryLimit ?? self::DECODE_MEMORY_LIMIT);
 
         try {
             $text = (new Parser([], $config))->parseFile($path)->getText();
