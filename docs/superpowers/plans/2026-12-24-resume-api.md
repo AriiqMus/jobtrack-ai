@@ -84,7 +84,7 @@
 
 ```php
 it('extracts the text of a normal resume', function () {
-    $text = (new PdfTextExtractor)->extract(fixture('normal.pdf'));
+    $text = (new PdfTextExtractor)->extract(fixture('pdfs/normal.pdf'));
     expect($text)->toContain('Nurul Aisyah Rahmán')->toContain('中文')->toContain('Platypus Cloud Platform');
 });
 it('refuses a scanned resume as too little text')      // reason TooLittleText
@@ -101,7 +101,7 @@ it('counts letters and digits in any language')          // countLettersAndDigit
 it('accepts exactly 200 letters and digits and refuses 199')
 ```
 
-  `fixture(string $name): string` is a small helper at the top of the file returning `__DIR__.'/../../Fixtures/pdfs/'.$name`. For the boundary test, call a protected seam: `PdfTextExtractor` checks the count in `public function checkEnoughText(string $clean): string` (returns the text or throws `TooLittleText`), so the test can pass strings of 199 and 200 letters (mixing `é` and `中` in).
+  `fixture()` is Pest's own helper: it returns the path of a file under `tests/Fixtures/`. For the boundary test, call a protected seam: `PdfTextExtractor` checks the count in `public function checkEnoughText(string $clean): string` (returns the text or throws `TooLittleText`), so the test can pass strings of 199 and 200 letters (mixing `é` and `中` in).
 
 - [ ] **Step 6: Run them to see them fail.** Run: `php artisan test tests/Unit/Resumes` → FAIL, class `PdfTextExtractor` not found.
 
@@ -150,7 +150,7 @@ git commit -m "feat(api): read text from resume PDFs"
 
 ```php
 it('accepts a resume with a large photo', fn () =>
-    expect((new PdfTextExtractor)->extract(fixture('photo-resume.pdf')))->toContain('Platypus Cloud Platform'));
+    expect((new PdfTextExtractor)->extract(fixture('pdfs/photo-resume.pdf')))->toContain('Platypus Cloud Platform'));
 it('refuses a full-page 300 dpi scan as too little text, not damaged')   // reason TooLittleText
 ```
 
@@ -270,7 +270,7 @@ git commit -m "feat(api): add the resumes table, model and policy"
   - `final class ResumeNotSaved extends \RuntimeException`, message always `The resume could not be saved.`, never with a previous exception.
   - `final class ResumeUploader`: constructor `(PdfTextExtractor $extractor)`; `public const MAX_RESUMES_PER_USER = 10;`; `public function upload(User $user, UploadedFile $file, ?string $title): Resume`. Throws `ValidationException` (key `file`) for the limit and every `UnreadablePdf` reason, with the exact messages; `ResumeNotSaved` for any other failure after storing.
 
-- [ ] **Step 1: Write the failing tests** (`uses(RefreshDatabase::class)`, `Storage::fake` in `beforeEach`; uploads built with `new UploadedFile(fixture('normal.pdf'), 'cv.pdf', 'application/pdf', null, true)`):
+- [ ] **Step 1: Write the failing tests** (`uses(RefreshDatabase::class)`, `Storage::fake` in `beforeEach`; uploads built with `new UploadedFile(fixture('pdfs/normal.pdf'), 'cv.pdf', 'application/pdf', null, true)`):
   - `it('stores the file and saves a pending resume')`: the file exists on the disk at `$resume->file_path`, which matches `resumes/{user_id}/{uuid}.pdf`; `raw_text` contains `Platypus Cloud Platform`.
   - `it('makes the first resume active and later ones not')`
   - `it('makes the next upload active after the active one is deleted')`
@@ -328,7 +328,7 @@ git commit -m "feat(api): upload resumes without leaving files or text behind"
     - no file → missing message;
     - `UploadedFile::fake()->create('cv.pdf', 10, 'text/plain')` with text content → not-a-PDF message;
     - `UploadedFile::fake()->create('big.pdf', 2049, 'application/pdf')` → `TOO_LARGE`;
-    - `new UploadedFile(fixture('normal.pdf'), 'cv.pdf', 'application/pdf', UPLOAD_ERR_INI_SIZE, true)` → `TOO_LARGE`; same with `UPLOAD_ERR_FORM_SIZE` → `TOO_LARGE`; with `UPLOAD_ERR_PARTIAL` → "didn't complete";
+    - `new UploadedFile(fixture('pdfs/normal.pdf'), 'cv.pdf', 'application/pdf', UPLOAD_ERR_INI_SIZE, true)` → `TOO_LARGE`; same with `UPLOAD_ERR_FORM_SIZE` → `TOO_LARGE`; with `UPLOAD_ERR_PARTIAL` → "didn't complete";
     - `scanned`, `locked`, `damaged` fixtures → their messages.
 
     Each case also asserts the disk is empty and `Resume::count() === 0`.
