@@ -80,6 +80,14 @@ class User extends Authenticatable
     }
 
     /**
+     * @return HasMany<Resume, $this>
+     */
+    public function resumes(): HasMany
+    {
+        return $this->hasMany(Resume::class);
+    }
+
+    /**
      * Store email trimmed and lower-cased, so "Ann@X.com " and "ann@x.com" are one account.
      *
      * @return Attribute<string, string>
