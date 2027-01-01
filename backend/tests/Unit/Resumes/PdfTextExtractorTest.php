@@ -21,11 +21,16 @@ function unreadablePdfFrom(callable $callback): UnreadablePdf
     throw new RuntimeException('Expected UnreadablePdf, but nothing was thrown.');
 }
 
-/** A tiny one-page PDF whose compressed page text expands to about $megabytes MB. */
-function pdfExpandingTo(int $megabytes): string
+/** One line of PDF page content that shows $text. */
+function pdfLine(string $text): string
 {
-    $line = "BT /F1 12 Tf 50 700 Td (Platypus Cloud Platform engineer resume text) Tj ET\n";
-    $stream = (string) gzcompress(str_repeat($line, intdiv($megabytes * 1024 * 1024, strlen($line))), 9);
+    return "BT /F1 12 Tf 50 700 Td ({$text}) Tj ET\n";
+}
+
+/** A one-page PDF with the given page content, compressed. */
+function pdfWithContent(string $content): string
+{
+    $stream = (string) gzcompress($content, 9);
 
     $objects = [
         '<< /Type /Catalog /Pages 2 0 R >>',
@@ -76,20 +81,41 @@ it('refuses a full-page 300 dpi scan as too little text, not damaged', function 
     expect($e->reason)->toBe(UnreadablePdfReason::TooLittleText);
 });
 
-it('stops expanding a small PDF that holds a huge amount of text', function () {
+it('stops expanding a small PDF that holds a huge amount of data', function () {
     $path = (string) tempnam(sys_get_temp_dir(), 'pdf');
     // The parser silences PHP's "insufficient memory" warning at the limit, but Pest would still show it.
     set_error_handler(fn () => true, E_WARNING);
 
     try {
-        file_put_contents($path, pdfExpandingTo(megabytes: 6));
+        // Real text, 3 MB of drawing that shows nothing, then a marker past the 2 MB limit.
+        file_put_contents($path, pdfWithContent(
+            str_repeat(pdfLine('Platypus Cloud Platform engineer'), 10)
+            .str_repeat("0 0 m\n", intdiv(3 * 1024 * 1024, 6))
+            .pdfLine('PastTheLimit')
+        ));
 
         expect(filesize($path))->toBeLessThan(100 * 1024);
 
-        // Without the limit this is over 3.6 million characters.
-        expect(strlen((new PdfTextExtractor)->extract($path)))->toBeLessThan(2 * 1024 * 1024);
+        $text = (new PdfTextExtractor)->extract($path);
+
+        expect($text)->toContain('Platypus Cloud Platform')
+            ->and($text)->not->toContain('PastTheLimit');
     } finally {
         restore_error_handler();
+        unlink($path);
+    }
+});
+
+it('refuses a PDF with far more text than a resume', function () {
+    $path = (string) tempnam(sys_get_temp_dir(), 'pdf');
+
+    try {
+        file_put_contents($path, pdfWithContent(str_repeat(pdfLine('Platypus Cloud Platform engineer'), 2000)));
+
+        $e = unreadablePdfFrom(fn () => (new PdfTextExtractor)->extract($path));
+
+        expect($e->reason)->toBe(UnreadablePdfReason::TooMuchText);
+    } finally {
         unlink($path);
     }
 });
@@ -100,7 +126,9 @@ it('tells the user what to do about each reason', function () {
         ->and(UnreadablePdfReason::Damaged->message())
         ->toBe("This file couldn't be read as a PDF. Try exporting it again.")
         ->and(UnreadablePdfReason::TooLittleText->message())
-        ->toBe("We couldn't find enough text in this PDF. Scanned resumes aren't supported yet; export it from Word or Google Docs as a PDF instead.");
+        ->toBe("We couldn't find enough text in this PDF. Scanned resumes aren't supported yet; export it from Word or Google Docs as a PDF instead.")
+        ->and(UnreadablePdfReason::TooMuchText->message())
+        ->toBe('This PDF has too much text for a resume. Upload a shorter version.');
 });
 
 it('turns carriage returns into newlines before removing control characters', function () {
@@ -140,4 +168,16 @@ it('refuses 199 letters and digits', function () {
     $e = unreadablePdfFrom(fn () => (new PdfTextExtractor)->checkEnoughText($text));
 
     expect($e->reason)->toBe(UnreadablePdfReason::TooLittleText);
+});
+
+it('accepts exactly 50,000 characters, counting characters and not bytes', function () {
+    $text = str_repeat('é', 50_000);
+
+    expect((new PdfTextExtractor)->checkNotTooMuchText($text))->toBe($text);
+});
+
+it('refuses 50,001 characters', function () {
+    $e = unreadablePdfFrom(fn () => (new PdfTextExtractor)->checkNotTooMuchText(str_repeat('a', 50_001)));
+
+    expect($e->reason)->toBe(UnreadablePdfReason::TooMuchText);
 });

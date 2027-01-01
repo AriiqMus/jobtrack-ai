@@ -41,6 +41,8 @@ Measured on 2026-12-31 with smalot/pdfparser 2.15 and PHP 8.3, each run in its o
 - Images don't need a high limit. The parser skips them when they're labelled as images, and otherwise
   cuts them off at the limit without failing.
 - Text is what uses memory. The page text of `normal.pdf` expands to about 1 KB, so 2 MB is plenty.
+- "Survives" means PHP didn't run out of memory. Since then `MAX_CHARACTERS` (50,000) also refuses such
+  a file, as `TooMuchText`.
 - **Known limitation:** the limit is per part, not per file. A crafted 746 KB PDF with 200 pages of
   about 1 MB each still ran out of memory at every limit from 1 to 8 MB.
 

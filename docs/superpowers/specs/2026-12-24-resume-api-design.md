@@ -124,13 +124,14 @@ My calls, which you can correct, are numbered below.
 
 5. **Over 10 MB (`PostTooLargeException`).** PHP drops the whole request body, and Laravel's `ValidatePostSize` middleware throws before any route runs. `ApiExceptionRenderer` gains one case. A `PostTooLargeException` on `POST api/v1/resumes` becomes **422 `validation_error` with `fields.file` set to the 2 MB message**, exactly what the over-8 MB and 2–8 MB cases return, so the frontend handles all three the same way. On any other route it stays what it is today (413 `http_error`), because no other endpoint takes files. `ErrorFormatTest` covers both.
 
-6. **`PdfTextExtractor`** (`app/Services/Resumes/PdfTextExtractor.php`). It takes a file path and returns the clean text, or throws `UnreadablePdf` with one of three reasons. `ResumeUploader` turns that into a `ValidationException` on `file`:
+6. **`PdfTextExtractor`** (`app/Services/Resumes/PdfTextExtractor.php`). It takes a file path and returns the clean text, or throws `UnreadablePdf` with one of four reasons. `ResumeUploader` turns that into a `ValidationException` on `file`:
 
 | Reason | When | Message |
 |---|---|---|
 | `Locked` | smalot reports an encrypted file (it refuses every PDF with an `/Encrypt` entry, which also covers "owner password" PDFs that only restrict printing or copying) | "This PDF is password-protected or locked. Export a new copy without protection and upload it again." |
 | `Damaged` | smalot throws anything else while parsing | "This file couldn't be read as a PDF. Try exporting it again." |
 | `TooLittleText` | fewer than 200 letters and digits after cleaning | "We couldn't find enough text in this PDF. Scanned resumes aren't supported yet; export it from Word or Google Docs as a PDF instead." |
+| `TooMuchText` | more than 50,000 characters after cleaning (added in Task 5: a crafted PDF can produce over a million, which would go to the database and the AI) | "This PDF has too much text for a resume. Upload a shorter version." |
 
    - **Parser settings:** `Config::setRetainImageContent(false)`, so image bytes are dropped as they're read, and `Config::setDecodeMemoryLimit(...)`, so no single compressed stream may expand beyond a fixed size. A crafted "zip bomb" PDF then hits the cap instead of PHP's memory limit. Both are constants on the class.
    - **The decode limit is set by measurement, not guessed.** 16 MB is the starting point. The risk is a real resume getting the "damaged" message: a full-page 300 dpi scan stored with Flate compression expands to about 8 MB in greyscale and 25 MB in colour, which is over 16 MB. Before the value is fixed, two realistic PDFs under 2 MB are run through the extractor, recording the outcome and peak memory (`memory_get_peak_usage(true)`) at 16 MB and at least one other limit:

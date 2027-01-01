@@ -15,6 +15,9 @@ final class PdfTextExtractor
     /** Fewer than this after cleaning means a scan or a nearly empty file. */
     public const MIN_LETTERS_AND_DIGITS = 200;
 
+    /** Far longer than any real resume. The text goes to the database and later to the AI. */
+    public const MAX_CHARACTERS = 50_000;
+
     /**
      * The most bytes one compressed part of the PDF may expand to; the parser cuts off the rest.
      * Text needs many times its own size in memory, so a crafted PDF could otherwise use up
@@ -44,7 +47,7 @@ final class PdfTextExtractor
             throw UnreadablePdf::because($reason, $e);
         }
 
-        return $this->checkEnoughText(self::clean($text));
+        return $this->checkEnoughText($this->checkNotTooMuchText(self::clean($text)));
     }
 
     /**
@@ -54,6 +57,18 @@ final class PdfTextExtractor
     {
         if (self::countLettersAndDigits($clean) < self::MIN_LETTERS_AND_DIGITS) {
             throw UnreadablePdf::because(UnreadablePdfReason::TooLittleText);
+        }
+
+        return $clean;
+    }
+
+    /**
+     * @throws UnreadablePdf
+     */
+    public function checkNotTooMuchText(string $clean): string
+    {
+        if (mb_strlen($clean, 'UTF-8') > self::MAX_CHARACTERS) {
+            throw UnreadablePdf::because(UnreadablePdfReason::TooMuchText);
         }
 
         return $clean;

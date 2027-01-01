@@ -25,6 +25,7 @@
   - locked: `This PDF is password-protected or locked. Export a new copy without protection and upload it again.`
   - damaged: `This file couldn't be read as a PDF. Try exporting it again.`
   - too little text: `We couldn't find enough text in this PDF. Scanned resumes aren't supported yet; export it from Word or Google Docs as a PDF instead.`
+  - too much text (over 50,000 characters): `This PDF has too much text for a resume. Upload a shorter version.`
   - limit: `You can keep up to 10 resumes. Delete one to upload another.`
 - All file access goes through `Resume::disk()` (= `Storage::disk(config('filesystems.resume_disk'))`). Never hard-code a disk name; never store or send a URL; never send `file_path`.
 - **Resume text is never logged and never reaches an exception message that can be reported** (spec §9.4, design call 7).
@@ -278,8 +279,8 @@ git commit -m "feat(api): add the resumes table, model and policy"
   - `it('defaults the title from an awkward file name')`: `Résumé "final".PDF` → `Résumé "final"`; `.pdf` → `Resume`.
   - `it('cuts a long default title to 100 characters')`: a 150-character name made of `é` → title is 100 `é`, valid UTF-8.
   - `it('refuses each unreadable PDF with its message and stores nothing')`: dataset of `scanned`, `locked`, `damaged` → `ValidationException` with the exact message on `file`; disk empty; `Resume::count() === 0`.
-  - `it('refuses an eleventh resume before reading it')`: with 10 existing, throws the limit message; the extractor is never called (bind a mock `PdfTextExtractor` expecting no calls); disk unchanged.
-  - `it('refuses at the re-check inside the lock and removes the file')`: with 9 existing, simulate a race by having a mocked extractor create the user's tenth resume while "extracting" (then return valid text); expect the limit message, the new file gone, still 10 resumes.
+  - `it('refuses an eleventh resume before reading it')`: with 10 existing, throws the limit message; upload a damaged PDF and expect the limit message, which shows the file was never read (`PdfTextExtractor` is final, so it can't be mocked); disk unchanged.
+  - `it('refuses at the re-check inside the lock and removes the file')`: with 9 existing, simulate a race by creating the user's tenth resume in a `DB::listen` hook right after the first count; expect the limit message, the new file gone, still 10 resumes.
   - `it('removes the file and leaks no resume text when the save fails')`:
     - Make the insert fail for real: `Resume::creating(fn (Resume $r) => $r->title = str_repeat('x', 101))`, so Postgres raises a `QueryException` whose bindings include the resume text.
     - Collect every log entry: `Event::listen(MessageLogged::class, fn ($e) => $logged[] = $e->message.' '.json_encode($e->context).' '.(($e->context['exception'] ?? null)?->__toString() ?? ''))`.
