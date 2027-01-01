@@ -113,16 +113,22 @@ final class ResumeUploader
      */
     private function titleFor(UploadedFile $file, ?string $title): string
     {
-        $title = trim((string) $title);
+        $title = $this->oneCleanLine((string) $title);
 
         if ($title === '') {
-            $name = mb_scrub($file->getClientOriginalName(), 'UTF-8');
+            $name = $this->oneCleanLine($file->getClientOriginalName());
             $title = trim((string) preg_replace('/\.pdf$/i', '', $name));
         }
 
         $title = trim(mb_substr($title, 0, self::MAX_TITLE_LENGTH));
 
         return $title === '' ? 'Resume' : $title;
+    }
+
+    /** Postgres refuses invalid UTF-8 and NUL bytes, and a title has no use for line breaks. */
+    private function oneCleanLine(string $value): string
+    {
+        return trim((string) preg_replace('/[\p{Cc}\s]+/u', ' ', mb_scrub($value, 'UTF-8')));
     }
 
     private function removeFile(User $user, string $path): void

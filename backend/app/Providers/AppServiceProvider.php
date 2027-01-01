@@ -63,5 +63,9 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('login', fn (Request $request) => Limit::perMinute(5)->by(
             strtolower(trim($request->string('email')->toString())).'|'.$request->ip()
         ));
+
+        // Resume uploads: 20 per hour per user, because reading a PDF is heavy work. The route
+        // is behind auth:sanctum, which runs first, so there is always a user.
+        RateLimiter::for('resume-uploads', fn (Request $request) => Limit::perHour(20)->by($request->user()?->id));
     }
 }

@@ -27,11 +27,6 @@ const LIMIT_MESSAGE = 'You can keep up to 10 resumes. Delete one to upload anoth
 
 beforeEach(fn () => Storage::fake(config('filesystems.resume_disk')));
 
-function pdfUpload(string $fixture = 'normal.pdf', string $clientName = 'cv.pdf'): UploadedFile
-{
-    return new UploadedFile(fixture('pdfs/'.$fixture), $clientName, 'application/pdf', null, true);
-}
-
 function uploadResume(User $user, ?UploadedFile $file = null, ?string $title = null): Resume
 {
     return app(ResumeUploader::class)->upload($user, $file ?? pdfUpload(), $title);
@@ -122,6 +117,9 @@ it('defaults the title from the file name', function (?string $title, string $cl
     'blank title' => ['   ', 'cv.pdf', 'cv'],
     'accents, quotes and an uppercase extension' => [null, 'Résumé "final".PDF', 'Résumé "final"'],
     'nothing but the extension' => [null, '.pdf', 'Resume'],
+    'control characters' => [null, "My\x07CV\x1F.pdf", 'My CV'],
+    'control characters in a given title' => ["Backend\0 CV\n2026", 'cv.pdf', 'Backend CV 2026'],
+    'invalid UTF-8 in a given title' => ["CV \xC3\x28", 'cv.pdf', 'CV ?('],
     'longer than the column' => [null, str_repeat('é', 150).'.pdf', str_repeat('é', 100)],
 ]);
 

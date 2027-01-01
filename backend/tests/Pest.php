@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Tests\TestCase;
 
 /*
@@ -43,6 +44,12 @@ expect()->extend('toBeOne', function () {
 | global functions to help you to reduce the number of lines of code in your test files.
 |
 */
+
+/** A file from tests/Fixtures/pdfs, as if uploaded under the name $clientName. */
+function pdfUpload(string $fixture = 'normal.pdf', string $clientName = 'cv.pdf'): UploadedFile
+{
+    return new UploadedFile(fixture('pdfs/'.$fixture), $clientName, 'application/pdf', null, true);
+}
 
 function something()
 {

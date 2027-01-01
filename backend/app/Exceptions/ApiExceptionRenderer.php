@@ -2,7 +2,9 @@
 
 namespace App\Exceptions;
 
+use App\Http\Requests\Resumes\StoreResumeRequest;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Http\Exceptions\PostTooLargeException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -43,6 +45,14 @@ class ApiExceptionRenderer
 
         if ($e instanceof AuthenticationException) {
             return $this->error(401, 'unauthenticated', 'Unauthenticated.');
+        }
+
+        // A resume so big that PHP dropped the whole request (over 10 MB). Answer as for any other
+        // resume over 2 MB. No other route takes files, so elsewhere this stays a 413.
+        if ($e instanceof PostTooLargeException && $request->isMethod('POST') && $request->is('api/v1/resumes')) {
+            return $this->error(422, 'validation_error', 'The given data was invalid.', [
+                'file' => [StoreResumeRequest::TOO_LARGE],
+            ]);
         }
 
         if ($e instanceof HttpExceptionInterface) {
