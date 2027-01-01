@@ -43,6 +43,10 @@ services:
     <<: *backend
     ports:
       - "8000:80"
+    volumes:
+      # Keeps uploaded resumes when the container is rebuilt. A named volume, not a folder from
+      # Windows, which would be slow (ADR 0002). The queue doesn't need it: the AI gets only the text.
+      - resume-files:/app/storage/app/private
 
   queue:
     <<: *backend
@@ -97,3 +101,4 @@ services:
 
 volumes:
   pgdata:
+  resume-files:

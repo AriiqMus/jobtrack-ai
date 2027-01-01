@@ -8,6 +8,9 @@ vendor
 node_modules
 tests
 storage/logs/*
+# Resumes uploaded during development: private, and never part of an image
+storage/app/private/*
+!storage/app/private/.gitignore
 storage/framework/cache/data/*
 storage/framework/sessions/*
 storage/framework/views/*

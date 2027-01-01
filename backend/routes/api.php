@@ -6,6 +6,8 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\PasswordResetController;
+use App\Http\Controllers\Api\V1\ResumeController;
+use App\Http\Controllers\Api\V1\ResumeFileController;
 use Illuminate\Support\Facades\Route;
 
 // Every endpoint is versioned under /api/v1 (the "api" prefix is added in bootstrap/app.php).
@@ -35,5 +37,18 @@ Route::prefix('v1')->group(function () {
         Route::post('/applications/{application}/status', ApplicationStatusController::class)
             ->whereUuid('application')
             ->name('applications.status');
+
+        Route::post('/resumes', [ResumeController::class, 'store'])
+            ->middleware('throttle:resume-uploads')
+            ->name('resumes.store');
+        Route::apiResource('resumes', ResumeController::class)
+            ->only(['index', 'show', 'destroy'])
+            ->whereUuid('resume');
+        Route::post('/resumes/{resume}/activate', [ResumeController::class, 'activate'])
+            ->whereUuid('resume')
+            ->name('resumes.activate');
+        Route::get('/resumes/{resume}/file', ResumeFileController::class)
+            ->whereUuid('resume')
+            ->name('resumes.file');
     });
 });

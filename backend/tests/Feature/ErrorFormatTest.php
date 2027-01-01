@@ -3,6 +3,7 @@
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
+use function Pest\Laravel\call;
 use function Pest\Laravel\get;
 use function Pest\Laravel\getJson;
 use function Pest\Laravel\postJson;
@@ -72,4 +73,21 @@ it('hides exception details when debug is off', function () {
 
 it('leaves non-api routes to laravel', function () {
     get('/nope')->assertNotFound()->assertDontSee('"error"', false);
+});
+
+// PHP drops a body over post_max_size (10 MB), so Laravel refuses it before any route runs.
+it('answers an over-size resume upload with the 2 MB message', function () {
+    call('POST', '/api/v1/resumes', server: ['CONTENT_LENGTH' => PHP_INT_MAX, 'HTTP_ACCEPT' => 'application/json'])
+        ->assertUnprocessable()
+        ->assertExactJson(['error' => [
+            'code' => 'validation_error',
+            'message' => 'The given data was invalid.',
+            'fields' => ['file' => ['The resume must be a PDF of at most 2 MB.']],
+        ]]);
+});
+
+it('keeps 413 for an over-size body on other routes', function () {
+    call('POST', '/api/v1/applications', server: ['CONTENT_LENGTH' => PHP_INT_MAX, 'HTTP_ACCEPT' => 'application/json'])
+        ->assertStatus(413)
+        ->assertJsonPath('error.code', 'http_error');
 });
