@@ -20,7 +20,7 @@ Full specification: [JobTrack AI — Project Documentation.pdf](JobTrack%20AI%20
 ## Prerequisites
 
 - PHP 8.3 with the `pdo_pgsql` extension enabled, and Composer 2
-- In `php.ini`, `upload_max_filesize` at least `8M` and `post_max_size` at least `10M` (`php --ini` shows which file; a test checks this)
+- In `php.ini`, `upload_max_filesize` at least `8M` and `post_max_size` at least `10M` (`php --ini` shows which file; a test checks this). With `display_errors = Off` too, PHP doesn't print a warning before the JSON when an upload is over `post_max_size`
 - Node.js 26 (see `.nvmrc`)
 - Docker Desktop
 
@@ -116,6 +116,52 @@ curl -s "localhost:8000/api/v1/applications?status=Applied&ordering=-date_applie
 ```
 
 `php artisan migrate:fresh --seed` creates `test@example.com` (password `password`) with 25 demo applications. It wipes the database first.
+
+## Resumes
+
+Users upload their resume as a PDF, and the API reads its text, which the AI will later compare with job descriptions. Every endpoint needs a token, and someone else's resume is a `404 not_found`, as with applications.
+
+| Method | Endpoint (under `/api/v1`) | Does |
+|---|---|---|
+| GET | `/resumes` | All your resumes, newest first, without their text |
+| POST | `/resumes` | Upload a PDF (`multipart/form-data`: `file`, optional `title`); 201 |
+| GET | `/resumes/{id}` | One resume with the text read from it (`raw_text`) |
+| GET | `/resumes/{id}/file` | The original PDF ([ADR 0010](docs/decisions/0010-resume-file-download.md)) |
+| POST | `/resumes/{id}/activate` | Make it the active resume in place of the current one |
+| DELETE | `/resumes/{id}` | Delete it and its file; 204 |
+
+- **Active resume:** at most one. An upload becomes active only if you have no active resume. Deleting the active one leaves none active.
+- **Title:** up to 100 characters. Without one, the file's name is used, minus `.pdf`.
+- **Limits:** 10 resumes per user, and 20 uploads an hour (then a 429).
+- `parse_status` stays `Pending` and `parsed_data` stays `null` until the AI is added.
+
+A refused upload is a 422 with the reason in `error.fields.file`, and nothing is stored:
+
+| Problem | Message |
+|---|---|
+| No file | Choose a PDF to upload. |
+| Not a PDF (checked by content, not by name) | The resume must be a PDF file. |
+| Over 2 MB | The resume must be a PDF of at most 2 MB. |
+| The upload was cut off | The upload didn't complete. Please try again. |
+| Password-protected or locked | This PDF is password-protected or locked. Export a new copy without protection and upload it again. |
+| Damaged | This file couldn't be read as a PDF. Try exporting it again. |
+| Scanned, or fewer than 200 letters and digits | We couldn't find enough text in this PDF. Scanned resumes aren't supported yet; export it from Word or Google Docs as a PDF instead. |
+| Over 50,000 characters of text | This PDF has too much text for a resume. Upload a shorter version. |
+| You already have 10 | You can keep up to 10 resumes. Delete one to upload another. |
+
+Files are kept on the disk named by `RESUME_DISK` (default `local`, which is `backend/storage/app/private`). It must be a private disk.
+
+Try it from the repository root (with `$TOKEN` from the Auth example):
+
+```bash
+RESUME=$(curl -s localhost:8000/api/v1/resumes -H "Authorization: Bearer $TOKEN" \
+  -F "file=@backend/tests/Fixtures/pdfs/normal.pdf" -F "title=Backend CV" \
+  | sed -E 's/^\{"data":\{"id":"([^"]+)".*/\1/')
+curl -s localhost:8000/api/v1/resumes -H "Authorization: Bearer $TOKEN"
+curl -s -X POST localhost:8000/api/v1/resumes/$RESUME/activate -H "Authorization: Bearer $TOKEN"
+curl -s localhost:8000/api/v1/resumes/$RESUME/file -H "Authorization: Bearer $TOKEN" -o /tmp/resume.pdf
+curl -s -X DELETE localhost:8000/api/v1/resumes/$RESUME -H "Authorization: Bearer $TOKEN" -w "%{http_code}\n"
+```
 
 ## Frontend
 
