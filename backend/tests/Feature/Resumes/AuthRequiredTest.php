@@ -27,6 +27,7 @@ it('requires a token on every resumes endpoint', function (string $method, strin
     'list' => ['GET', '/api/v1/resumes'],
     'upload' => ['POST', '/api/v1/resumes'],
     'show' => ['GET', '/api/v1/resumes/{id}'],
+    'download' => ['GET', '/api/v1/resumes/{id}/file'],
     'activate' => ['POST', '/api/v1/resumes/{id}/activate'],
     'delete' => ['DELETE', '/api/v1/resumes/{id}'],
 ]);

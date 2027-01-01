@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\PasswordResetController;
 use App\Http\Controllers\Api\V1\ResumeController;
+use App\Http\Controllers\Api\V1\ResumeFileController;
 use Illuminate\Support\Facades\Route;
 
 // Every endpoint is versioned under /api/v1 (the "api" prefix is added in bootstrap/app.php).
@@ -46,5 +47,8 @@ Route::prefix('v1')->group(function () {
         Route::post('/resumes/{resume}/activate', [ResumeController::class, 'activate'])
             ->whereUuid('resume')
             ->name('resumes.activate');
+        Route::get('/resumes/{resume}/file', ResumeFileController::class)
+            ->whereUuid('resume')
+            ->name('resumes.file');
     });
 });
