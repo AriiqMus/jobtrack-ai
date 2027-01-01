@@ -10,6 +10,9 @@ RUN install-php-extensions pdo_pgsql pcntl intl zip opcache
 # Let PHP accept files over our 2 MB resume limit, so users get our message and not PHP's.
 COPY docker/php/uploads.ini $PHP_INI_DIR/conf.d/zz-uploads.ini
 
+# Log PHP's own errors; never print them into an API response.
+COPY docker/php/errors.ini $PHP_INI_DIR/conf.d/zz-errors.ini
+
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 WORKDIR /app
