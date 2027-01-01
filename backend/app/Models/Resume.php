@@ -12,7 +12,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Throwable;
 
 /**
  * A resume PDF uploaded by one user, with the text read from it (spec §7.2, M3).
@@ -43,6 +45,16 @@ class Resume extends Model
         'title',
         'file_path',
         'raw_text',
+    ];
+
+    /**
+     * Columns the list loads: everything except the text, which only the detail view
+     * shows, and file_path, which is never sent.
+     *
+     * @var list<string>
+     */
+    public const LIST_COLUMNS = [
+        'id', 'user_id', 'title', 'parsed_data', 'parse_status', 'is_active', 'created_at', 'updated_at',
     ];
 
     /**
@@ -108,6 +120,26 @@ class Resume extends Model
 
             return $resume;
         });
+    }
+
+    /**
+     * Delete the resume, then its file. In this order, a failure can only leave a file
+     * without a row, which the user never sees, and not a resume whose file is missing. A
+     * leftover file is logged, so it can be removed by hand.
+     */
+    public function deleteWithFile(): void
+    {
+        $this->delete();
+
+        try {
+            $deleted = self::disk()->delete($this->file_path);
+        } catch (Throwable) {
+            $deleted = false;
+        }
+
+        if (! $deleted) {
+            Log::warning('Resume file not deleted', ['resume_id' => $this->id, 'path' => $this->file_path]);
+        }
     }
 
     /**

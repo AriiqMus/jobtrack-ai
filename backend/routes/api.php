@@ -40,5 +40,11 @@ Route::prefix('v1')->group(function () {
         Route::post('/resumes', [ResumeController::class, 'store'])
             ->middleware('throttle:resume-uploads')
             ->name('resumes.store');
+        Route::apiResource('resumes', ResumeController::class)
+            ->only(['index', 'show', 'destroy'])
+            ->whereUuid('resume');
+        Route::post('/resumes/{resume}/activate', [ResumeController::class, 'activate'])
+            ->whereUuid('resume')
+            ->name('resumes.activate');
     });
 });
