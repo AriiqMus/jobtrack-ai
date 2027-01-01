@@ -20,6 +20,7 @@ Full specification: [JobTrack AI — Project Documentation.pdf](JobTrack%20AI%20
 ## Prerequisites
 
 - PHP 8.3 with the `pdo_pgsql` extension enabled, and Composer 2
+- In `php.ini`, `upload_max_filesize` at least `8M` and `post_max_size` at least `10M` (`php --ini` shows which file; a test checks this)
 - Node.js 26 (see `.nvmrc`)
 - Docker Desktop
 

@@ -56,6 +56,8 @@ jobs:
           php-version: '8.3'
           extensions: pdo_pgsql
           coverage: pcov
+          # Above our 2 MB resume limit; tests/Unit/PhpUploadLimitsTest.php checks this.
+          ini-values: upload_max_filesize=8M, post_max_size=10M
 
       # Installs Composer dependencies and caches them between runs.
       - uses: ramsey/composer-install@v3
@@ -108,6 +110,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Build backend image
-        run: docker build ./backend
+        run: docker build -t jobtrack-api ./backend
+      - name: Check PHP upload limits in the backend image
+        run: |
+          docker run --rm jobtrack-api php -r '
+            $u = ini_parse_quantity(ini_get("upload_max_filesize")); $p = ini_parse_quantity(ini_get("post_max_size"));
+            echo "upload_max_filesize=$u post_max_size=$p\n";
+            exit($u >= 8*1024*1024 && $p >= 10*1024*1024 ? 0 : 1);'
       - name: Build frontend image
         run: docker build ./frontend
